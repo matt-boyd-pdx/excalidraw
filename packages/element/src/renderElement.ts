@@ -395,6 +395,7 @@ const drawElementOnCanvas = (
     case "iframe":
     case "embeddable":
     case "diamond":
+    case "blockArrow":
     case "ellipse": {
       context.lineJoin = "round";
       context.lineCap = "round";
@@ -881,6 +882,7 @@ export const renderElement = (
     case "rectangle":
     case "diamond":
     case "ellipse":
+    case "blockArrow":
     case "line":
     case "arrow":
     case "image":

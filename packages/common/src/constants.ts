@@ -487,6 +487,7 @@ export const TOOL_TYPE = {
   rectangle: "rectangle",
   diamond: "diamond",
   ellipse: "ellipse",
+  blockArrow: "blockArrow",
   arrow: "arrow",
   line: "line",
   freedraw: "freedraw",

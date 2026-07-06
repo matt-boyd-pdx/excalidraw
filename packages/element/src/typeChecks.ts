@@ -255,6 +255,7 @@ export const isExcalidrawElement = (
     case "iframe":
     case "embeddable":
     case "ellipse":
+    case "blockArrow":
     case "arrow":
     case "freedraw":
     case "line":
@@ -398,6 +399,7 @@ export const isEligibleFrameChildType = (type: ElementOrToolType) => {
     case "rectangle":
     case "diamond":
     case "ellipse":
+    case "blockArrow":
     case "arrow":
     case "line":
     case "freedraw":

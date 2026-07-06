@@ -149,6 +149,7 @@ export type ToolType =
   | "rectangle"
   | "diamond"
   | "ellipse"
+  | "blockArrow"
   | "arrow"
   | "line"
   | "freedraw"

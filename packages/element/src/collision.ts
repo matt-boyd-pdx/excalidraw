@@ -48,6 +48,7 @@ import {
   isTextElement,
 } from "./typeChecks";
 import {
+  deconstructBlockArrowElement,
   deconstructDiamondElement,
   deconstructLinearOrFreeDrawElement,
   deconstructRectanguloidElement,
@@ -67,6 +68,7 @@ import type {
   ElementsMap,
   ExcalidrawArrowElement,
   ExcalidrawBindableElement,
+  ExcalidrawBlockArrowElement,
   ExcalidrawDiamondElement,
   ExcalidrawElement,
   ExcalidrawEllipseElement,
@@ -471,6 +473,13 @@ export const intersectElementWithLineSegment = (
         offset,
         onlyFirst,
       );
+    case "blockArrow":
+      return intersectBlockArrowWithLineSegment(
+        element,
+        elementsMap,
+        line,
+        onlyFirst,
+      );
     case "ellipse":
       return intersectEllipseWithLineSegment(
         element,
@@ -697,6 +706,33 @@ const intersectDiamondWithLineSegment = (
 
   curveIntersections(
     corners,
+    rotatedIntersector,
+    intersections,
+    center,
+    element.angle,
+    onlyFirst,
+  );
+
+  return intersections;
+};
+
+const intersectBlockArrowWithLineSegment = (
+  element: ExcalidrawBlockArrowElement,
+  elementsMap: ElementsMap,
+  l: LineSegment<GlobalPoint>,
+  onlyFirst = false,
+): GlobalPoint[] => {
+  const center = elementCenterPoint(element, elementsMap);
+
+  const rotatedA = pointRotateRads(l[0], center, -element.angle as Radians);
+  const rotatedB = pointRotateRads(l[1], center, -element.angle as Radians);
+  const rotatedIntersector = lineSegment(rotatedA, rotatedB);
+
+  const [sides] = deconstructBlockArrowElement(element);
+  const intersections: GlobalPoint[] = [];
+
+  lineIntersections(
+    sides,
     rotatedIntersector,
     intersections,
     center,

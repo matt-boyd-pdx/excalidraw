@@ -173,6 +173,19 @@ export class ElementBounds {
       ];
     } else if (isLinearElement(element)) {
       bounds = getLinearElementRotatedBounds(element, cx, cy, elementsMap);
+    } else if (element.type === "blockArrow") {
+      const center = pointFrom<GlobalPoint>(cx, cy);
+      const [minX, minY, maxX, maxY] = getBoundsFromPoints(
+        getBlockArrowPoints(element).map(([x, y]) =>
+          pointRotateRads(
+            pointFrom<GlobalPoint>(element.x + x, element.y + y),
+            center,
+            element.angle,
+          ),
+        ),
+      );
+
+      bounds = [minX, minY, maxX, maxY];
     } else if (element.type === "diamond") {
       const [x11, y11] = pointRotateRads(
         pointFrom(cx, y1),
@@ -531,6 +544,24 @@ export const getDiamondPoints = (element: ExcalidrawElement) => {
   const leftY = rightY;
 
   return [topX, topY, rightX, rightY, bottomX, bottomY, leftX, leftY];
+};
+
+export const getBlockArrowPoints = (element: ExcalidrawElement) => {
+  const width = element.width || 1;
+  const height = element.height || 1;
+  const headStartX = width * 0.65;
+  const bodyTopY = height * 0.25;
+  const bodyBottomY = height * 0.75;
+
+  return [
+    pointFrom<LocalPoint>(0, bodyTopY),
+    pointFrom<LocalPoint>(headStartX, bodyTopY),
+    pointFrom<LocalPoint>(headStartX, 0),
+    pointFrom<LocalPoint>(width, height / 2),
+    pointFrom<LocalPoint>(headStartX, height),
+    pointFrom<LocalPoint>(headStartX, bodyBottomY),
+    pointFrom<LocalPoint>(0, bodyBottomY),
+  ];
 };
 
 // reference: https://eliot-jones.com/2019/12/cubic-bezier-curve-bounding-boxes

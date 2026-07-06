@@ -1,6 +1,12 @@
 import { API } from "@excalidraw/excalidraw/tests/helpers/api";
 
-import { hasBoundTextElement } from "../src/typeChecks";
+import {
+  hasBoundTextElement,
+  isBindableElement,
+  isBindingElementType,
+  isExcalidrawElement,
+  isFlowchartNodeElement,
+} from "../src/typeChecks";
 
 describe("Test TypeChecks", () => {
   describe("Test hasBoundTextElement", () => {
@@ -63,5 +69,18 @@ describe("Test TypeChecks", () => {
         }),
       ),
     ).toBeFalsy();
+  });
+
+  describe("Test block arrow classification", () => {
+    it("should be a generic shape without connector or flowchart binding behavior", () => {
+      const blockArrow = API.createElement({
+        type: "blockArrow",
+      });
+
+      expect(isExcalidrawElement(blockArrow)).toBe(true);
+      expect(isBindingElementType(blockArrow.type)).toBe(false);
+      expect(isBindableElement(blockArrow)).toBe(false);
+      expect(isFlowchartNodeElement(blockArrow)).toBe(false);
+    });
   });
 });

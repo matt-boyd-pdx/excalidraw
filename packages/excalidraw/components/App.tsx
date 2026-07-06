@@ -9752,9 +9752,14 @@ class App extends React.Component<AppProps, AppState> {
       | "rectangle"
       | "diamond"
       | "ellipse"
+      | "blockArrow"
       | "iframe"
       | "embeddable",
   ) {
+    if (elementType === "blockArrow") {
+      return null;
+    }
+
     return this.state.currentItemRoundness === "round"
       ? {
           type: isUsingAdaptiveRadius(elementType)

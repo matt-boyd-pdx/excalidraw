@@ -34,7 +34,11 @@ import type {
   Zoom,
 } from "@excalidraw/excalidraw/types";
 
-import { elementCenterPoint, getDiamondPoints } from "./bounds";
+import {
+  elementCenterPoint,
+  getBlockArrowPoints,
+  getDiamondPoints,
+} from "./bounds";
 
 import { generateLinearCollisionShape } from "./shape";
 
@@ -52,6 +56,7 @@ import type {
   ElementsMap,
   ExcalidrawArrowElement,
   ExcalidrawBindableElement,
+  ExcalidrawBlockArrowElement,
   ExcalidrawDiamondElement,
   ExcalidrawElement,
   ExcalidrawFreeDrawElement,
@@ -458,6 +463,28 @@ export function deconstructDiamondElement(
   const shape = [sides, corners.flat()] as ElementShape;
 
   setElementShapesCacheEntry(element, shape, offset);
+
+  return shape;
+}
+
+export function deconstructBlockArrowElement(
+  element: ExcalidrawBlockArrowElement,
+): [LineSegment<GlobalPoint>[], Curve<GlobalPoint>[]] {
+  const cachedShape = getElementShapesCacheEntry(element, 0);
+
+  if (cachedShape) {
+    return cachedShape;
+  }
+
+  const points = getBlockArrowPoints(element).map(([x, y]) =>
+    pointFrom<GlobalPoint>(element.x + x, element.y + y),
+  );
+  const sides = points.map((point, index) =>
+    lineSegment<GlobalPoint>(point, points[(index + 1) % points.length]),
+  );
+  const shape = [sides, []] as ElementShape;
+
+  setElementShapesCacheEntry(element, shape, 0);
 
   return shape;
 }

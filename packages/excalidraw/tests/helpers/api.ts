@@ -242,6 +242,20 @@ export class API {
     let element: Mutable<ExcalidrawElement> = null!;
 
     const appState = h?.state || getDefaultAppState();
+    const roundness =
+      type === "blockArrow"
+        ? null
+        : (
+            rest.roundness === undefined
+              ? appState.currentItemRoundness === "round"
+              : rest.roundness
+          )
+        ? {
+            type: isUsingAdaptiveRadius(type)
+              ? ROUNDNESS.ADAPTIVE_RADIUS
+              : ROUNDNESS.PROPORTIONAL_RADIUS,
+          }
+        : null;
 
     const base: Omit<
       ExcalidrawGenericElement,
@@ -270,17 +284,7 @@ export class API {
         rest.strokeWidth ??
         getStrokeWidthByKey(type, appState.currentItemStrokeWidthKey),
       strokeStyle: rest.strokeStyle ?? appState.currentItemStrokeStyle,
-      roundness: (
-        rest.roundness === undefined
-          ? appState.currentItemRoundness === "round"
-          : rest.roundness
-      )
-        ? {
-            type: isUsingAdaptiveRadius(type)
-                    ? ROUNDNESS.ADAPTIVE_RADIUS
-                    : ROUNDNESS.PROPORTIONAL_RADIUS,
-          }
-        : null,
+      roundness,
       roughness: rest.roughness ?? appState.currentItemRoughness,
       opacity: rest.opacity ?? appState.currentItemOpacity,
       boundElements: rest.boundElements ?? null,
@@ -290,8 +294,9 @@ export class API {
       case "rectangle":
       case "diamond":
       case "ellipse":
+      case "blockArrow":
         element = newElement({
-          type: type as "rectangle" | "diamond" | "ellipse",
+          type: type as "rectangle" | "diamond" | "ellipse" | "blockArrow",
           ...base,
         });
         break;

@@ -205,6 +205,7 @@ export const AllowedExcalidrawActiveTools: Record<
   rectangle: true,
   diamond: true,
   ellipse: true,
+  blockArrow: true,
   line: true,
   image: true,
   arrow: true,
@@ -684,6 +685,7 @@ export const restoreElement = (
     case "ellipse":
     case "rectangle":
     case "diamond":
+    case "blockArrow":
     case "iframe":
     case "embeddable":
       return restoreElementWithProperties(element, {});

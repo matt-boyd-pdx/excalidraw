@@ -161,7 +161,10 @@ export type ValidLinearElement = {
 
 export type ValidContainer =
   | {
-      type: Exclude<ExcalidrawGenericElement["type"], "selection">;
+      type: Exclude<
+        ExcalidrawGenericElement["type"],
+        "selection" | "blockArrow"
+      >;
       id?: ExcalidrawGenericElement["id"];
       label?: {
         text: string;
@@ -172,11 +175,17 @@ export type ValidContainer =
       } & MarkOptional<ElementConstructorOpts, "x" | "y">;
     } & ElementConstructorOpts;
 
+export type ValidBlockArrow = {
+  type: "blockArrow";
+  id?: ExcalidrawGenericElement["id"];
+} & ElementConstructorOpts;
+
 export type ExcalidrawElementSkeleton =
   | Extract<
       Exclude<ExcalidrawElement, ExcalidrawSelectionElement>,
       ExcalidrawIframeLikeElement | ExcalidrawFreeDrawElement
     >
+  | ValidBlockArrow
   | ({
       type: Extract<ExcalidrawLinearElement["type"], "line">;
       x: number;
@@ -542,6 +551,15 @@ export const convertToExcalidrawElements = (
           ...element,
           width,
           height,
+        });
+
+        break;
+      }
+      case "blockArrow": {
+        excalidrawElement = newElement({
+          width: element?.width || DEFAULT_DIMENSION,
+          height: element?.height || DEFAULT_DIMENSION,
+          ...element,
         });
 
         break;

@@ -14,6 +14,7 @@ import {
 import {
   pointFrom,
   pointDistance,
+  polygon,
   type LocalPoint,
   pointRotateRads,
 } from "@excalidraw/math";
@@ -61,6 +62,7 @@ import { canChangeRoundness } from "./comparisons";
 import {
   elementCenterPoint,
   getArrowheadPoints,
+  getBlockArrowPoints,
   getDiamondPoints,
   getElementAbsoluteCoords,
 } from "./bounds";
@@ -230,6 +232,7 @@ export const generateRoughOptions = (
     case "iframe":
     case "embeddable":
     case "diamond":
+    case "blockArrow":
     case "ellipse": {
       options.fillStyle = element.fillStyle;
       options.fill = isTransparent(element.backgroundColor)
@@ -860,6 +863,13 @@ const _generateElementShape = (
       }
       return shape;
     }
+    case "blockArrow": {
+      const shape: ElementShapes[typeof element.type] = generator.polygon(
+        getBlockArrowPoints(element) as unknown as RoughPoint[],
+        generateRoughOptions(element, false, isDarkMode),
+      );
+      return shape;
+    }
     case "ellipse": {
       const shape: ElementShapes[typeof element.type] = generator.ellipse(
         element.width / 2,
@@ -1083,6 +1093,25 @@ export const getElementShape = <Point extends GlobalPoint | LocalPoint>(
     case "text":
     case "selection":
       return getPolygonShape(element);
+    case "blockArrow": {
+      const center = pointFrom<Point>(
+        element.x + element.width / 2,
+        element.y + element.height / 2,
+      );
+
+      return {
+        type: "polygon",
+        data: polygon(
+          ...getBlockArrowPoints(element).map(([x, y]) =>
+            pointRotateRads(
+              pointFrom<Point>(element.x + x, element.y + y),
+              center,
+              element.angle,
+            ),
+          ),
+        ),
+      };
+    }
     case "arrow":
     case "line": {
       const roughShape = ShapeCache.generateElementShape(element, null)[0];

@@ -358,6 +358,14 @@ export const EllipseIcon = createIcon(
   tablerIconProps,
 );
 
+export const BlockArrowIcon = createIcon(
+  <g strokeWidth="1.5">
+    <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+    <path d="M4 9h8v-4l8 7l-8 7v-4h-8z" />
+  </g>,
+  tablerIconProps,
+);
+
 // tabler-icons: arrow-narrow-right
 export const ArrowIcon = createIcon(
   <g strokeWidth="1.5">
