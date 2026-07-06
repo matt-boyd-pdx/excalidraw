@@ -73,6 +73,7 @@ export type ActionName =
   | "changeArrowhead"
   | "changeArrowType"
   | "changeArrowProperties"
+  | "changeBlockArrowProperties"
   | "changeOpacity"
   | "changeFontSize"
   | "undo"

@@ -183,6 +183,10 @@ export const SelectedShapeActions = ({
     targetElements.length === 1 &&
     isImageElement(targetElements[0]);
 
+  const hasBlockArrowSelection = targetElements.some(
+    (element) => element.type === "blockArrow",
+  );
+
   const showAlignActions =
     !isSingleElementBoundContainer && alignActionsPredicate(appState, app);
 
@@ -217,6 +221,8 @@ export const SelectedShapeActions = ({
         targetElements.some((element) => canChangeRoundness(element.type))) && (
         <>{renderAction("changeRoundness")}</>
       )}
+
+      {hasBlockArrowSelection && renderAction("changeBlockArrowProperties")}
 
       {(toolIsArrow(appState.activeTool.type) ||
         targetElements.some((element) => toolIsArrow(element.type))) && (
@@ -335,6 +341,9 @@ const CombinedShapeProperties = ({
       (element) =>
         hasBackground(element.type) && !isTransparent(element.backgroundColor),
     );
+  const hasBlockArrowSelection = targetElements.some(
+    (element) => element.type === "blockArrow",
+  );
 
   const shouldShowCombinedProperties =
     targetElements.length > 0 ||
@@ -419,6 +428,8 @@ const CombinedShapeProperties = ({
                   canChangeRoundness(element.type),
                 )) &&
                 renderAction("changeRoundness")}
+              {hasBlockArrowSelection &&
+                renderAction("changeBlockArrowProperties")}
               {renderAction("changeOpacity")}
             </div>
           </PropertiesPopover>

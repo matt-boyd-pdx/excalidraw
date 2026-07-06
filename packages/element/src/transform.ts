@@ -45,6 +45,7 @@ import { Scene } from "./Scene";
 import type {
   ExcalidrawArrowElement,
   ExcalidrawBindableElement,
+  ExcalidrawBlockArrowElement,
   ExcalidrawElement,
   ExcalidrawFrameElement,
   ExcalidrawFreeDrawElement,
@@ -178,7 +179,8 @@ export type ValidContainer =
 export type ValidBlockArrow = {
   type: "blockArrow";
   id?: ExcalidrawGenericElement["id"];
-} & ElementConstructorOpts;
+} & ElementConstructorOpts &
+  Partial<Pick<ExcalidrawBlockArrowElement, "headSize" | "bodyWidth">>;
 
 export type ExcalidrawElementSkeleton =
   | Extract<

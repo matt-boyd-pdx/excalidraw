@@ -27,6 +27,8 @@ import {
   calculateFixedPointForNonElbowArrowBinding,
   getNonDeletedElements,
   normalizeArrowhead,
+  normalizeBlockArrowBodyWidth,
+  normalizeBlockArrowHeadSize,
   isPointInElement,
   isValidPolygon,
   projectFixedPointOntoDiagonal,
@@ -685,10 +687,14 @@ export const restoreElement = (
     case "ellipse":
     case "rectangle":
     case "diamond":
-    case "blockArrow":
     case "iframe":
     case "embeddable":
       return restoreElementWithProperties(element, {});
+    case "blockArrow":
+      return restoreElementWithProperties(element, {
+        headSize: normalizeBlockArrowHeadSize(element.headSize),
+        bodyWidth: normalizeBlockArrowBodyWidth(element.bodyWidth),
+      });
     case "magicframe":
     case "frame":
       return restoreElementWithProperties(element, {

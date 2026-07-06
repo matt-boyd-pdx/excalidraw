@@ -184,6 +184,7 @@ export const isBindableElement = (
     (element.type === "rectangle" ||
       element.type === "diamond" ||
       element.type === "ellipse" ||
+      element.type === "blockArrow" ||
       element.type === "image" ||
       element.type === "iframe" ||
       element.type === "embeddable" ||

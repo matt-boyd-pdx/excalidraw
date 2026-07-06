@@ -20,6 +20,8 @@ import type { MarkOptional, Merge } from "@excalidraw/common/utility-types";
 import {
   getElementAbsoluteCoords,
   getResizedElementAbsoluteCoords,
+  normalizeBlockArrowBodyWidth,
+  normalizeBlockArrowHeadSize,
 } from "./bounds";
 import { newElementWith } from "./mutateElement";
 import { getBoundTextMaxWidth } from "./textElement";
@@ -49,6 +51,7 @@ import type {
   ExcalidrawArrowElement,
   ExcalidrawElbowArrowElement,
   ExcalidrawLineElement,
+  ExcalidrawBlockArrowElement,
 } from "./types";
 
 export type ElementConstructorOpts = MarkOptional<
@@ -159,9 +162,21 @@ const _newElementBase = <T extends ExcalidrawElement>(
 export const newElement = (
   opts: {
     type: ExcalidrawGenericElement["type"];
-  } & ElementConstructorOpts,
-): NonDeleted<ExcalidrawGenericElement> =>
-  _newElementBase<ExcalidrawGenericElement>(opts.type, opts);
+  } & ElementConstructorOpts &
+    Partial<Pick<ExcalidrawBlockArrowElement, "headSize" | "bodyWidth">>,
+): NonDeleted<ExcalidrawGenericElement> => {
+  const element = _newElementBase<ExcalidrawGenericElement>(opts.type, opts);
+
+  if (opts.type === "blockArrow") {
+    return {
+      ...element,
+      headSize: normalizeBlockArrowHeadSize(opts.headSize),
+      bodyWidth: normalizeBlockArrowBodyWidth(opts.bodyWidth),
+    } as NonDeleted<ExcalidrawGenericElement>;
+  }
+
+  return element;
+};
 
 export const newEmbeddableElement = (
   opts: {

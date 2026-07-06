@@ -159,6 +159,32 @@ describe("Arrow binding – non-default case (bindingPreference: disabled)", () 
       });
     });
 
+    it("arrow startBinding can bind to a block arrow shape", async () => {
+      API.setElements([
+        API.createElement({
+          type: "blockArrow",
+          id: "baselineBlockArrow",
+          x: 100,
+          y: 100,
+          width: 400,
+          height: 200,
+        }),
+      ]);
+
+      UI.clickTool("arrow");
+      mouse.down(200, 200);
+      mouse.up(700, 200);
+
+      await waitFor(() => {
+        const arrow = h.elements.find(
+          (el): el is ExcalidrawArrowElement => el.type === "arrow",
+        );
+        expect(arrow).toBeDefined();
+        expect(arrow!.startBinding).not.toBeNull();
+        expect(arrow!.startBinding!.elementId).toBe("baselineBlockArrow");
+      });
+    });
+
     it("arrow has no startBinding when binding is disabled", async () => {
       API.setElements([
         API.createElement({

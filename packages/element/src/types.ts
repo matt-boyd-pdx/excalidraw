@@ -99,6 +99,8 @@ export type ExcalidrawEllipseElement = _ExcalidrawElementBase & {
 
 export type ExcalidrawBlockArrowElement = _ExcalidrawElementBase & {
   type: "blockArrow";
+  headSize?: number;
+  bodyWidth?: number;
 };
 
 export type ExcalidrawEmbeddableElement = _ExcalidrawElementBase &
@@ -265,6 +267,7 @@ export type ExcalidrawBindableElement =
   | ExcalidrawRectangleElement
   | ExcalidrawDiamondElement
   | ExcalidrawEllipseElement
+  | ExcalidrawBlockArrowElement
   | ExcalidrawTextElement
   | ExcalidrawImageElement
   | ExcalidrawIframeElement

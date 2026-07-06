@@ -629,6 +629,18 @@ export const getSnapOutlineMidPoint = (
 
           return pointFrom<GlobalPoint>(rotatedPoint[0], rotatedPoint[1]);
         })
+      : element.type === "blockArrow"
+      ? getBlockArrowPoints(element).map((point, index, points) => {
+          const nextPoint = points[(index + 1) % points.length];
+          return pointRotateRads(
+            pointFrom<GlobalPoint>(
+              element.x + (point[0] + nextPoint[0]) / 2,
+              element.y + (point[1] + nextPoint[1]) / 2,
+            ),
+            center,
+            element.angle,
+          );
+        })
       : [
           // RIGHT midpoint
           pointRotateRads(

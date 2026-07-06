@@ -27,7 +27,18 @@ import {
   type StrokeWidthKey,
 } from "@excalidraw/common";
 
-import { canBecomePolygon, getNonDeletedElements } from "@excalidraw/element";
+import {
+  canBecomePolygon,
+  DEFAULT_BLOCK_ARROW_BODY_WIDTH,
+  DEFAULT_BLOCK_ARROW_HEAD_SIZE,
+  getNonDeletedElements,
+  MAX_BLOCK_ARROW_BODY_WIDTH,
+  MAX_BLOCK_ARROW_HEAD_SIZE,
+  MIN_BLOCK_ARROW_BODY_WIDTH,
+  MIN_BLOCK_ARROW_HEAD_SIZE,
+  normalizeBlockArrowBodyWidth,
+  normalizeBlockArrowHeadSize,
+} from "@excalidraw/element";
 
 import {
   bindBindingElement,
@@ -71,6 +82,7 @@ import type {
   Arrowhead,
   ElementsMap,
   ExcalidrawBindableElement,
+  ExcalidrawBlockArrowElement,
   ExcalidrawElement,
   ExcalidrawFreeDrawElement,
   ExcalidrawLinearElement,
@@ -859,6 +871,110 @@ export const actionChangeOpacity = register<ExcalidrawElement["opacity"]>({
         step={10}
         testId="opacity"
       />
+    );
+  },
+});
+
+type BlockArrowProperties = Partial<
+  Pick<ExcalidrawBlockArrowElement, "headSize" | "bodyWidth">
+>;
+
+const blockArrowRatioToPercent = (value: number) => Math.round(value * 100);
+
+export const actionChangeBlockArrowProperties = register<BlockArrowProperties>({
+  name: "changeBlockArrowProperties",
+  label: "labels.blockArrow",
+  trackEvent: false,
+  perform: (elements, appState, value) => {
+    if (!value) {
+      return {
+        appState,
+        captureUpdate: CaptureUpdateAction.NEVER,
+      };
+    }
+
+    return {
+      elements: changeProperty(elements, appState, (el) => {
+        if (el.type !== "blockArrow") {
+          return el;
+        }
+
+        return newElementWith(el, {
+          headSize:
+            value.headSize === undefined
+              ? el.headSize
+              : normalizeBlockArrowHeadSize(value.headSize),
+          bodyWidth:
+            value.bodyWidth === undefined
+              ? el.bodyWidth
+              : normalizeBlockArrowBodyWidth(value.bodyWidth),
+        });
+      }),
+      appState,
+      captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+    };
+  },
+  PanelComponent: ({ elements, updateData, app }) => {
+    const headSize = getFormValue(
+      elements,
+      app,
+      (element) =>
+        blockArrowRatioToPercent(
+          normalizeBlockArrowHeadSize(
+            (element as ExcalidrawBlockArrowElement).headSize,
+          ),
+        ),
+      (element) => element.type === "blockArrow",
+      (hasSelection) =>
+        hasSelection
+          ? null
+          : blockArrowRatioToPercent(DEFAULT_BLOCK_ARROW_HEAD_SIZE),
+    );
+    const bodyWidth = getFormValue(
+      elements,
+      app,
+      (element) =>
+        blockArrowRatioToPercent(
+          normalizeBlockArrowBodyWidth(
+            (element as ExcalidrawBlockArrowElement).bodyWidth,
+          ),
+        ),
+      (element) => element.type === "blockArrow",
+      (hasSelection) =>
+        hasSelection
+          ? null
+          : blockArrowRatioToPercent(DEFAULT_BLOCK_ARROW_BODY_WIDTH),
+    );
+
+    return (
+      <fieldset>
+        <legend>{t("labels.blockArrow")}</legend>
+        <Range
+          label={t("labels.blockArrowHeadSize")}
+          value={
+            headSize ?? blockArrowRatioToPercent(DEFAULT_BLOCK_ARROW_HEAD_SIZE)
+          }
+          hasCommonValue={headSize !== null}
+          onChange={(value) => updateData({ headSize: value / 100 })}
+          min={blockArrowRatioToPercent(MIN_BLOCK_ARROW_HEAD_SIZE)}
+          max={blockArrowRatioToPercent(MAX_BLOCK_ARROW_HEAD_SIZE)}
+          step={5}
+          testId="blockArrowHeadSize"
+        />
+        <Range
+          label={t("labels.blockArrowBodyWidth")}
+          value={
+            bodyWidth ??
+            blockArrowRatioToPercent(DEFAULT_BLOCK_ARROW_BODY_WIDTH)
+          }
+          hasCommonValue={bodyWidth !== null}
+          onChange={(value) => updateData({ bodyWidth: value / 100 })}
+          min={blockArrowRatioToPercent(MIN_BLOCK_ARROW_BODY_WIDTH)}
+          max={blockArrowRatioToPercent(MAX_BLOCK_ARROW_BODY_WIDTH)}
+          step={5}
+          testId="blockArrowBodyWidth"
+        />
+      </fieldset>
     );
   },
 });

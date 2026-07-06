@@ -39,6 +39,7 @@ import type {
   FileId,
   ExcalidrawFrameElement,
   ExcalidrawElementType,
+  ExcalidrawBlockArrowElement,
   ExcalidrawMagicFrameElement,
   ExcalidrawElbowArrowElement,
   ExcalidrawArrowElement,
@@ -226,6 +227,12 @@ export class API {
       : never;
     elbowed?: boolean;
     fixedSegments?: FixedSegment[] | null;
+    headSize?: T extends "blockArrow"
+      ? ExcalidrawBlockArrowElement["headSize"]
+      : never;
+    bodyWidth?: T extends "blockArrow"
+      ? ExcalidrawBlockArrowElement["bodyWidth"]
+      : never;
   }): T extends "arrow" | "line"
     ? ExcalidrawLinearElement
     : T extends "freedraw"
@@ -294,10 +301,17 @@ export class API {
       case "rectangle":
       case "diamond":
       case "ellipse":
+        element = newElement({
+          type: type as "rectangle" | "diamond" | "ellipse",
+          ...base,
+        });
+        break;
       case "blockArrow":
         element = newElement({
-          type: type as "rectangle" | "diamond" | "ellipse" | "blockArrow",
+          type,
           ...base,
+          headSize: rest.headSize,
+          bodyWidth: rest.bodyWidth,
         });
         break;
       case "embeddable":

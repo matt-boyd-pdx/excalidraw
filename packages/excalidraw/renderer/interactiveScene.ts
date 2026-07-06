@@ -21,6 +21,7 @@ import {
 } from "@excalidraw/common";
 
 import {
+  deconstructBlockArrowElement,
   deconstructDiamondElement,
   deconstructRectanguloidElement,
   elementCenterPoint,
@@ -365,6 +366,27 @@ const renderBindingHighlightForBindableElement_simple = (
           }
 
           break;
+        case "blockArrow":
+          {
+            const [segments] = deconstructBlockArrowElement(
+              suggestedBinding.element,
+            );
+
+            segments.forEach((segment) => {
+              context.beginPath();
+              context.moveTo(
+                segment[0][0] - suggestedBinding.element.x,
+                segment[0][1] - suggestedBinding.element.y,
+              );
+              context.lineTo(
+                segment[1][0] - suggestedBinding.element.x,
+                segment[1][1] - suggestedBinding.element.y,
+              );
+              context.stroke();
+            });
+          }
+
+          break;
         default:
           {
             const [segments, curves] = deconstructRectanguloidElement(
@@ -701,6 +723,25 @@ const renderBindingHighlightForBindableElement_complex = (
                 control2[1] - element.y + offset,
                 end[0] - element.x + offset,
                 end[1] - element.y + offset,
+              );
+              context.stroke();
+            });
+          }
+
+          break;
+        case "blockArrow":
+          {
+            const [segments] = deconstructBlockArrowElement(element);
+
+            segments.forEach((segment) => {
+              context.beginPath();
+              context.moveTo(
+                segment[0][0] - element.x + offset,
+                segment[0][1] - element.y + offset,
+              );
+              context.lineTo(
+                segment[1][0] - element.x + offset,
+                segment[1][1] - element.y + offset,
               );
               context.stroke();
             });

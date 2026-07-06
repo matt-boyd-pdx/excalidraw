@@ -20,6 +20,7 @@ export {
   actionChangeTextAlign,
   actionChangeVerticalAlign,
   actionChangeArrowProperties,
+  actionChangeBlockArrowProperties,
 } from "./actionProperties";
 
 export {

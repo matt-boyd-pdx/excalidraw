@@ -55,6 +55,7 @@ import type {
   Arrowhead,
   ElementsMap,
   ElementsMapOrArray,
+  ExcalidrawBlockArrowElement,
   ExcalidrawElement,
   ExcalidrawEllipseElement,
   ExcalidrawFreeDrawElement,
@@ -546,12 +547,49 @@ export const getDiamondPoints = (element: ExcalidrawElement) => {
   return [topX, topY, rightX, rightY, bottomX, bottomY, leftX, leftY];
 };
 
-export const getBlockArrowPoints = (element: ExcalidrawElement) => {
+export const DEFAULT_BLOCK_ARROW_HEAD_SIZE = 0.35;
+export const DEFAULT_BLOCK_ARROW_BODY_WIDTH = 0.5;
+export const MIN_BLOCK_ARROW_HEAD_SIZE = 0.15;
+export const MAX_BLOCK_ARROW_HEAD_SIZE = 0.8;
+export const MIN_BLOCK_ARROW_BODY_WIDTH = 0.2;
+export const MAX_BLOCK_ARROW_BODY_WIDTH = 0.9;
+
+const normalizeBlockArrowRatio = (
+  value: unknown,
+  defaultValue: number,
+  min: number,
+  max: number,
+) => {
+  return typeof value === "number" && Number.isFinite(value)
+    ? Math.min(max, Math.max(min, value))
+    : defaultValue;
+};
+
+export const normalizeBlockArrowHeadSize = (value: unknown) =>
+  normalizeBlockArrowRatio(
+    value,
+    DEFAULT_BLOCK_ARROW_HEAD_SIZE,
+    MIN_BLOCK_ARROW_HEAD_SIZE,
+    MAX_BLOCK_ARROW_HEAD_SIZE,
+  );
+
+export const normalizeBlockArrowBodyWidth = (value: unknown) =>
+  normalizeBlockArrowRatio(
+    value,
+    DEFAULT_BLOCK_ARROW_BODY_WIDTH,
+    MIN_BLOCK_ARROW_BODY_WIDTH,
+    MAX_BLOCK_ARROW_BODY_WIDTH,
+  );
+
+export const getBlockArrowPoints = (element: ExcalidrawBlockArrowElement) => {
   const width = element.width || 1;
   const height = element.height || 1;
-  const headStartX = width * 0.65;
-  const bodyTopY = height * 0.25;
-  const bodyBottomY = height * 0.75;
+  const headStartX =
+    width * (1 - normalizeBlockArrowHeadSize(element.headSize));
+  const bodyInset =
+    (height * (1 - normalizeBlockArrowBodyWidth(element.bodyWidth))) / 2;
+  const bodyTopY = bodyInset;
+  const bodyBottomY = height - bodyInset;
 
   return [
     pointFrom<LocalPoint>(0, bodyTopY),

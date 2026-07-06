@@ -26,7 +26,7 @@ import type { AppState } from "@excalidraw/excalidraw/types";
 import type { MapEntry, Mutable } from "@excalidraw/common/utility-types";
 import type { Bounds } from "@excalidraw/common";
 
-import { getCenterForBounds } from "./bounds";
+import { getBlockArrowPoints, getCenterForBounds } from "./bounds";
 import {
   getAllHoveredElementAtPoint,
   getHoveredElementForBinding,
@@ -2757,6 +2757,77 @@ export const getBindingSideMidPoint = (
         const midPoint = getMidPoint(topLeft[0], topLeft[1]);
         x = midPoint[0] - OFFSET * 0.707;
         y = midPoint[1] - OFFSET * 0.707;
+        break;
+      }
+      default: {
+        return null;
+      }
+    }
+
+    return pointRotateRads(pointFrom(x, y), center, bindableElement.angle);
+  }
+
+  if (bindableElement.type === "blockArrow") {
+    const [
+      tailTop,
+      headBodyTop,
+      headTop,
+      tip,
+      headBottom,
+      headBodyBottom,
+      tailBottom,
+    ] = getBlockArrowPoints(bindableElement).map(([x, y]) =>
+      pointFrom<GlobalPoint>(bindableElement.x + x, bindableElement.y + y),
+    );
+
+    let x: number;
+    let y: number;
+    switch (side) {
+      case "left": {
+        const midPoint = getMidPoint(tailBottom, tailTop);
+        x = midPoint[0] - OFFSET;
+        y = midPoint[1];
+        break;
+      }
+      case "right": {
+        x = tip[0] + OFFSET;
+        y = tip[1];
+        break;
+      }
+      case "top": {
+        const midPoint = getMidPoint(headTop, tip);
+        x = midPoint[0];
+        y = midPoint[1] - OFFSET;
+        break;
+      }
+      case "bottom": {
+        const midPoint = getMidPoint(tip, headBottom);
+        x = midPoint[0];
+        y = midPoint[1] + OFFSET;
+        break;
+      }
+      case "top-left": {
+        const midPoint = getMidPoint(tailTop, headBodyTop);
+        x = midPoint[0] - OFFSET * 0.707;
+        y = midPoint[1] - OFFSET * 0.707;
+        break;
+      }
+      case "top-right": {
+        const midPoint = getMidPoint(headTop, tip);
+        x = midPoint[0] + OFFSET * 0.707;
+        y = midPoint[1] - OFFSET * 0.707;
+        break;
+      }
+      case "bottom-right": {
+        const midPoint = getMidPoint(tip, headBottom);
+        x = midPoint[0] + OFFSET * 0.707;
+        y = midPoint[1] + OFFSET * 0.707;
+        break;
+      }
+      case "bottom-left": {
+        const midPoint = getMidPoint(headBodyBottom, tailBottom);
+        x = midPoint[0] - OFFSET * 0.707;
+        y = midPoint[1] + OFFSET * 0.707;
         break;
       }
       default: {
