@@ -21,6 +21,7 @@ import {
 } from "@excalidraw/common";
 
 import {
+  deconstructSmartShapeElement,
   deconstructDiamondElement,
   deconstructRectanguloidElement,
   elementCenterPoint,
@@ -29,6 +30,7 @@ import {
   getOmitSidesForEditorInterface,
   getTransformHandles,
   getTransformHandlesFromCoords,
+  getSmartArrowHeadControls,
   hasBoundingBox,
   hitElementItself,
   isArrowElement,
@@ -40,9 +42,12 @@ import {
   isLineElement,
   maxBindingDistance_simple,
   isTextElement,
+  isSmartShapeElement,
   LinearElementEditor,
   getActiveTextElement,
+  getBoundTextElement,
   getElementsInGroup,
+  getPolygonTextMoveHandle,
   getSelectedGroupIds,
   isSelectedViaGroup,
   selectGroupsFromGivenElements,
@@ -362,6 +367,41 @@ const renderBindingHighlightForBindableElement_simple = (
             });
           }
 
+          break;
+        case "pathArrow":
+        case "star":
+        case "polygon":
+          {
+            const [segments] = deconstructSmartShapeElement(
+              suggestedBinding.element,
+            );
+
+            segments.forEach((segment) => {
+              context.beginPath();
+              context.moveTo(
+                segment[0][0] - suggestedBinding.element.x,
+                segment[0][1] - suggestedBinding.element.y,
+              );
+              context.lineTo(
+                segment[1][0] - suggestedBinding.element.x,
+                segment[1][1] - suggestedBinding.element.y,
+              );
+              context.stroke();
+            });
+          }
+
+          break;
+        case "line":
+          suggestedBinding.element.points.forEach((point, index, points) => {
+            const nextPoint = points[index + 1];
+            if (!nextPoint) {
+              return;
+            }
+            context.beginPath();
+            context.moveTo(point[0], point[1]);
+            context.lineTo(nextPoint[0], nextPoint[1]);
+            context.stroke();
+          });
           break;
         default:
           {
@@ -704,6 +744,39 @@ const renderBindingHighlightForBindableElement_complex = (
             });
           }
 
+          break;
+        case "pathArrow":
+        case "star":
+        case "polygon":
+          {
+            const [segments] = deconstructSmartShapeElement(element);
+
+            segments.forEach((segment) => {
+              context.beginPath();
+              context.moveTo(
+                segment[0][0] - element.x + offset,
+                segment[0][1] - element.y + offset,
+              );
+              context.lineTo(
+                segment[1][0] - element.x + offset,
+                segment[1][1] - element.y + offset,
+              );
+              context.stroke();
+            });
+          }
+
+          break;
+        case "line":
+          element.points.forEach((point, index, points) => {
+            const nextPoint = points[index + 1];
+            if (!nextPoint) {
+              return;
+            }
+            context.beginPath();
+            context.moveTo(point[0] + offset, point[1] + offset);
+            context.lineTo(nextPoint[0] + offset, nextPoint[1] + offset);
+            context.stroke();
+          });
           break;
         default:
           {
@@ -1383,6 +1456,82 @@ const renderTransformHandles = (
   });
 };
 
+const renderSmartArrowHeadHandles = (
+  context: CanvasRenderingContext2D,
+  renderConfig: InteractiveCanvasRenderConfig,
+  appState: InteractiveCanvasAppState,
+  element: NonDeletedExcalidrawElement,
+  elementsMap: RenderableElementsMap,
+) => {
+  if (!isSmartShapeElement(element)) {
+    return;
+  }
+  const controls = getSmartArrowHeadControls(element);
+  if (!controls.length) {
+    return;
+  }
+  const [, , , , cx, cy] = getElementAbsoluteCoords(element, elementsMap);
+  const center = pointFrom<GlobalPoint>(cx, cy);
+  const radius = 4 / appState.zoom.value;
+  context.save();
+  context.fillStyle = "#fff";
+  context.strokeStyle = renderConfig.selectionColor || "#000";
+  context.lineWidth = 1 / appState.zoom.value;
+  const handleTypes =
+    element.type === "pathArrow"
+      ? (["headWidth", "bodyWidth"] as const)
+      : (["tip", "headWidth", "bodyWidth"] as const);
+  for (const control of controls) {
+    for (const handle of handleTypes) {
+      const point = control[handle];
+      const global = pointRotateRads(
+        pointFrom<GlobalPoint>(element.x + point[0], element.y + point[1]),
+        center,
+        element.angle,
+      );
+      context.beginPath();
+      context.arc(global[0], global[1], radius, 0, Math.PI * 2);
+      context.fill();
+      context.stroke();
+    }
+  }
+  context.restore();
+};
+
+const renderPolygonTextMoveHandle = (
+  context: CanvasRenderingContext2D,
+  renderConfig: InteractiveCanvasRenderConfig,
+  appState: InteractiveCanvasAppState,
+  element: NonDeletedExcalidrawElement,
+  elementsMap: RenderableElementsMap,
+) => {
+  if (!isLineElement(element) || !element.polygon) {
+    return;
+  }
+  const textElement = getBoundTextElement(element, elementsMap);
+  if (!textElement || textElement.locked) {
+    return;
+  }
+  const { anchor, handle } = getPolygonTextMoveHandle(
+    textElement,
+    appState.zoom.value,
+  );
+  const radius = 4 / appState.zoom.value;
+  context.save();
+  context.fillStyle = "#fff";
+  context.strokeStyle = renderConfig.selectionColor || "#000";
+  context.lineWidth = 1 / appState.zoom.value;
+  context.beginPath();
+  context.moveTo(anchor[0], anchor[1]);
+  context.lineTo(handle[0], handle[1]);
+  context.stroke();
+  context.beginPath();
+  context.arc(handle[0], handle[1], radius, 0, Math.PI * 2);
+  context.fill();
+  context.stroke();
+  context.restore();
+};
+
 const renderCropHandles = (
   context: CanvasRenderingContext2D,
   renderConfig: InteractiveCanvasRenderConfig,
@@ -1904,20 +2053,35 @@ const _renderInteractiveScene = ({
         "mouse", // when we render we don't know which pointer type so use mouse,
         getOmitSidesForEditorInterface(editorInterface),
       );
-      if (
+      const shouldRenderHandles =
         !appState.viewModeEnabled &&
-        showBoundingBox &&
         // do not show transform handles when text is being edited
         !isTextElement(appState.editingTextElement) &&
         // do not show transform handles when image is being cropped
-        !appState.croppingElementId
-      ) {
+        !appState.croppingElementId;
+      if (shouldRenderHandles && showBoundingBox) {
         renderTransformHandles(
           context,
           renderConfig,
           appState,
           transformHandles,
           selectedElements[0].angle,
+        );
+      }
+      if (shouldRenderHandles) {
+        renderSmartArrowHeadHandles(
+          context,
+          renderConfig,
+          appState,
+          selectedElements[0],
+          elementsMap,
+        );
+        renderPolygonTextMoveHandle(
+          context,
+          renderConfig,
+          appState,
+          selectedElements[0],
+          elementsMap,
         );
       }
 

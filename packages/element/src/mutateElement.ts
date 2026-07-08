@@ -131,7 +131,26 @@ export const mutateElement = <TElement extends Mutable<ExcalidrawElement>>(
     typeof updates.height !== "undefined" ||
     typeof updates.width !== "undefined" ||
     typeof fileId != "undefined" ||
-    typeof points !== "undefined"
+    typeof points !== "undefined" ||
+    [
+      "headSize",
+      "headWidth",
+      "bodyWidth",
+      "startHeadLength",
+      "endHeadLength",
+      "startHeadWidth",
+      "endHeadWidth",
+      "pathBodyWidth",
+      "pathArrowRadius",
+      "pointRoundness",
+      "pointCount",
+      "pointSize",
+      "sides",
+      "startArrowhead",
+      "endArrowhead",
+    ].some((property) =>
+      Object.prototype.hasOwnProperty.call(updates, property),
+    )
   ) {
     ShapeCache.delete(element);
   }

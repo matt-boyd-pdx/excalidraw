@@ -21,6 +21,9 @@ import {
   FreedrawIcon,
   EraserIcon,
   RectangleIcon,
+  BlockArrowIcon,
+  StarIcon,
+  SmartPolygonIcon,
   ArrowIcon,
   extraToolsIcon,
   DiamondIcon,
@@ -56,6 +59,21 @@ const SHAPE_TOOLS = [
     type: "ellipse",
     icon: EllipseIcon,
     title: capitalizeString(t("toolBar.ellipse")),
+  },
+  {
+    type: "pathArrow",
+    icon: BlockArrowIcon,
+    title: capitalizeString(t("toolBar.pathArrow")),
+  },
+  {
+    type: "star",
+    icon: StarIcon,
+    title: capitalizeString(t("toolBar.star")),
+  },
+  {
+    type: "polygon",
+    icon: SmartPolygonIcon,
+    title: capitalizeString(t("toolBar.polygon")),
   },
 ] as const;
 
@@ -94,9 +112,8 @@ export const MobileToolBar = ({
 }: MobileToolBarProps) => {
   const activeTool = app.state.activeTool;
   const [isOtherShapesMenuOpen, setIsOtherShapesMenuOpen] = useState(false);
-  const [lastActiveGenericShape, setLastActiveGenericShape] = useState<
-    "rectangle" | "diamond" | "ellipse"
-  >("rectangle");
+  const [lastActiveGenericShape, setLastActiveGenericShape] =
+    useState<typeof SHAPE_TOOLS[number]["type"]>("rectangle");
   const [lastActiveLinearElement, setLastActiveLinearElement] = useState<
     "arrow" | "line"
   >("arrow");
@@ -106,7 +123,10 @@ export const MobileToolBar = ({
     if (
       activeTool.type === "rectangle" ||
       activeTool.type === "diamond" ||
-      activeTool.type === "ellipse"
+      activeTool.type === "ellipse" ||
+      activeTool.type === "pathArrow" ||
+      activeTool.type === "star" ||
+      activeTool.type === "polygon"
     ) {
       setLastActiveGenericShape(activeTool.type);
     }
@@ -268,23 +288,19 @@ export const MobileToolBar = ({
         activeTool={activeTool}
         defaultOption={lastActiveGenericShape}
         namePrefix="shapeType"
-        title={capitalizeString(
-          t(
-            lastActiveGenericShape === "rectangle"
-              ? "toolBar.rectangle"
-              : lastActiveGenericShape === "diamond"
-              ? "toolBar.diamond"
-              : lastActiveGenericShape === "ellipse"
-              ? "toolBar.ellipse"
-              : "toolBar.rectangle",
-          ),
-        )}
+        title={
+          SHAPE_TOOLS.find((tool) => tool.type === lastActiveGenericShape)
+            ?.title || capitalizeString(t("toolBar.rectangle"))
+        }
         data-testid="toolbar-rectangle"
         onToolChange={(type: string) => {
           if (
             type === "rectangle" ||
             type === "diamond" ||
-            type === "ellipse"
+            type === "ellipse" ||
+            type === "pathArrow" ||
+            type === "star" ||
+            type === "polygon"
           ) {
             setLastActiveGenericShape(type);
             app.setActiveTool({ type });

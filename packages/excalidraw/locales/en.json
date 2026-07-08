@@ -39,6 +39,12 @@
     "pressure_constant": "Constant",
     "pressure_variable": "Variable",
     "opacity": "Opacity",
+    "arrowHeadLength": "Head length",
+    "smartShape": "Smart shape",
+    "starPoints": "Points",
+    "starPointSize": "Point size",
+    "polygonSides": "Sides",
+    "pathArrowRadius": "Curve radius",
     "textAlign": "Text align",
     "edges": "Edges",
     "sharp": "Sharp",
@@ -157,7 +163,8 @@
     },
     "polygon": {
       "breakPolygon": "Break polygon",
-      "convertToPolygon": "Convert to polygon"
+      "convertToPolygon": "Convert to polygon",
+      "mergePolygons": "Merge polygons"
     },
     "elementLock": {
       "lock": "Lock",
@@ -318,6 +325,10 @@
     "rectangle": "Rectangle",
     "diamond": "Diamond",
     "ellipse": "Ellipse",
+    "smartShapes": "Smart shapes",
+    "pathArrow": "Path arrow",
+    "star": "Star",
+    "polygon": "Polygon",
     "arrow": "Arrow",
     "line": "Line",
     "freedraw": "Draw",
@@ -340,6 +351,9 @@
     "rectangle": "Rectangle",
     "diamond": "Diamond",
     "ellipse": "Ellipse",
+    "pathArrow": "Path arrow",
+    "star": "Star",
+    "polygon": "Polygon",
     "arrow": "Arrow",
     "line": "Line",
     "freedraw": "Freedraw",

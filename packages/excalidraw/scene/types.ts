@@ -161,6 +161,11 @@ export type ElementShapes = {
   rectangle: Drawable;
   ellipse: Drawable;
   diamond: Drawable;
+  elbowArrow: Drawable;
+  uturnArrow: Drawable;
+  pathArrow: Drawable;
+  star: Drawable;
+  polygon: Drawable;
   iframe: Drawable;
   embeddable: Drawable;
   freedraw: (Drawable | SVGPathString)[];

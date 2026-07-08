@@ -1,9 +1,21 @@
 import {
+  bumpVersion,
+  getSmartShapePoints,
   isElbowArrow,
   isLinearElement,
   isLineElement,
+  LinearElementEditor,
+  newLinearElement,
+  unionPolygons,
 } from "@excalidraw/element";
-import { arrayToMap, invariant } from "@excalidraw/common";
+import { arrayToMap, invariant, ROUNDNESS } from "@excalidraw/common";
+import {
+  pointFrom,
+  pointRotateRads,
+  type GlobalPoint,
+  type LocalPoint,
+  type Radians,
+} from "@excalidraw/math";
 
 import {
   toggleLinePolygonState,
@@ -11,13 +23,20 @@ import {
 } from "@excalidraw/element";
 
 import type {
+  ElementsMap,
+  ExcalidrawElement,
   ExcalidrawLinearElement,
   ExcalidrawLineElement,
+  ExcalidrawPolygonElement,
 } from "@excalidraw/element/types";
 
 import { DEFAULT_CATEGORIES } from "../components/CommandPalette/CommandPalette";
 import { ToolButton } from "../components/ToolButton";
-import { lineEditorIcon, polygonIcon } from "../components/icons";
+import {
+  lineEditorIcon,
+  mergePolygonsIcon,
+  polygonIcon,
+} from "../components/icons";
 import { t } from "../i18n";
 
 import { ButtonIcon } from "../components/ButtonIcon";
@@ -211,6 +230,162 @@ export const actionTogglePolygon = register({
         active={allPolygon}
         onClick={() => updateData(null)}
         style={{ marginLeft: "auto" }}
+      />
+    );
+  },
+});
+
+const isMergeablePolygon = <T extends ExcalidrawElement>(
+  element: T,
+): element is T & (ExcalidrawLineElement | ExcalidrawPolygonElement) =>
+  (isLineElement(element) && element.polygon) || element.type === "polygon";
+
+const getPolygonUnionInput = (
+  element: ExcalidrawLineElement | ExcalidrawPolygonElement,
+  elementsMap: ElementsMap,
+) => {
+  if (isLineElement(element)) {
+    return {
+      points: LinearElementEditor.getPointsGlobalCoordinates(
+        element,
+        elementsMap,
+      ),
+      pointRoundness: element.points.map(
+        (_, index) => element.pointRoundness?.[index] ?? !!element.roundness,
+      ),
+    };
+  }
+
+  const center = pointFrom<GlobalPoint>(
+    element.x + element.width / 2,
+    element.y + element.height / 2,
+  );
+  const points = getSmartShapePoints(element).map((point) =>
+    pointRotateRads(
+      pointFrom<GlobalPoint>(element.x + point[0], element.y + point[1]),
+      center,
+      element.angle,
+    ),
+  );
+
+  return {
+    points,
+    pointRoundness: points.map(() => false),
+  };
+};
+
+export const actionMergePolygons = register({
+  name: "mergePolygons",
+  category: DEFAULT_CATEGORIES.elements,
+  icon: mergePolygonsIcon,
+  keywords: ["union", "combine", "polygon"],
+  label: "labels.polygon.mergePolygons",
+  trackEvent: {
+    category: "element",
+  },
+  predicate: (elements, appState, _, app) => {
+    const selectedElements = app.scene.getSelectedElements(appState);
+    return (
+      selectedElements.length > 1 && selectedElements.every(isMergeablePolygon)
+    );
+  },
+  perform(elements, appState, _, app) {
+    const selection = app.scene.getSelectedElements(appState);
+    if (
+      selection.length < 2 ||
+      selection.some((element) => !isMergeablePolygon(element))
+    ) {
+      return false;
+    }
+    const selectedElements = selection.filter(isMergeablePolygon);
+    const elementsMap = app.scene.getNonDeletedElementsMap();
+    const union = unionPolygons(
+      selectedElements.map((element) =>
+        getPolygonUnionInput(element, elementsMap),
+      ),
+    );
+    if (!union) {
+      return false;
+    }
+
+    const minX = Math.min(...union.points.map((point) => point[0]));
+    const minY = Math.min(...union.points.map((point) => point[1]));
+    const maxX = Math.max(...union.points.map((point) => point[0]));
+    const maxY = Math.max(...union.points.map((point) => point[1]));
+    const points = union.points.map((point) =>
+      pointFrom<LocalPoint>(point[0] - minX, point[1] - minY),
+    );
+    const primary = selectedElements[0];
+    const selectedIds = new Set(selectedElements.map((element) => element.id));
+
+    return {
+      elements: elements.map((element) => {
+        if (element.id === primary.id && isLineElement(element)) {
+          return newElementWith(element, {
+            x: minX,
+            y: minY,
+            width: maxX - minX,
+            height: maxY - minY,
+            angle: 0 as Radians,
+            points,
+            polygon: true,
+            startBinding: null,
+            endBinding: null,
+            startArrowhead: null,
+            endArrowhead: null,
+            pointRoundness: union.pointRoundness,
+            roundness: union.pointRoundness.some(Boolean)
+              ? { type: ROUNDNESS.PROPORTIONAL_RADIUS }
+              : null,
+          });
+        }
+        if (element.id === primary.id && element.type === "polygon") {
+          return bumpVersion(
+            newLinearElement({
+              ...element,
+              type: "line",
+              x: minX,
+              y: minY,
+              width: maxX - minX,
+              height: maxY - minY,
+              angle: 0 as Radians,
+              points,
+              polygon: true,
+              pointRoundness: union.pointRoundness,
+              roundness: union.pointRoundness.some(Boolean)
+                ? { type: ROUNDNESS.PROPORTIONAL_RADIUS }
+                : null,
+            }),
+          );
+        }
+        if (selectedIds.has(element.id)) {
+          return newElementWith(element, { isDeleted: true });
+        }
+        return element;
+      }),
+      appState: {
+        ...appState,
+        selectedElementIds: { [primary.id]: true },
+        selectedLinearElement: null,
+      },
+      captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+    };
+  },
+  PanelComponent: ({ appState, updateData, app }) => {
+    const selectedElements = app.scene.getSelectedElements(appState);
+    if (
+      selectedElements.length < 2 ||
+      selectedElements.some((element) => !isMergeablePolygon(element))
+    ) {
+      return null;
+    }
+    return (
+      <ButtonIcon
+        icon={mergePolygonsIcon}
+        title={t("labels.polygon.mergePolygons")}
+        aria-label={t("labels.polygon.mergePolygons")}
+        standalone
+        onClick={() => updateData(null)}
       />
     );
   },

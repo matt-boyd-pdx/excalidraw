@@ -40,8 +40,10 @@ import type {
   ExcalidrawFrameElement,
   ExcalidrawElementType,
   ExcalidrawMagicFrameElement,
+  ExcalidrawSmartShapeElement,
   ExcalidrawElbowArrowElement,
   ExcalidrawArrowElement,
+  ExcalidrawPathArrowElement,
   FixedSegment,
   NonDeleted,
   NonDeletedExcalidrawElement,
@@ -192,8 +194,21 @@ export class API {
     strokeWidth?: ExcalidrawGenericElement["strokeWidth"];
     strokeStyle?: ExcalidrawGenericElement["strokeStyle"];
     roundness?: ExcalidrawGenericElement["roundness"];
+    pointRoundness?: T extends "line" ? readonly boolean[] : never;
     roughness?: ExcalidrawGenericElement["roughness"];
     opacity?: ExcalidrawGenericElement["opacity"];
+    headSize?: number;
+    headWidth?: number;
+    startHeadLength?: number;
+    endHeadLength?: number;
+    startHeadWidth?: number;
+    endHeadWidth?: number;
+    pathBodyWidth?: number;
+    pathArrowRadius?: number;
+    bodyWidth?: number;
+    pointSize?: number;
+    pointCount?: number;
+    sides?: number;
     // text props
     text?: T extends "text" ? ExcalidrawTextElement["text"] : never;
     fontSize?: T extends "text" ? ExcalidrawTextElement["fontSize"] : never;
@@ -206,7 +221,10 @@ export class API {
     containerId?: T extends "text"
       ? ExcalidrawTextElement["containerId"]
       : never;
-    points?: T extends "arrow" | "line" | "freedraw" ? readonly LocalPoint[] : never;
+    points?: T extends "arrow" | "line" | "pathArrow" | "freedraw"
+      ? readonly LocalPoint[]
+      : never;
+    polygon?: T extends "line" ? boolean : never;
     strokeOptions?: T extends "freedraw"
       ? ExcalidrawFreeDrawElement["strokeOptions"]
       : never;
@@ -220,16 +238,22 @@ export class API {
     endBinding?: T extends "arrow"
       ? ExcalidrawArrowElement["endBinding"] | ExcalidrawElbowArrowElement["endBinding"]
       : never;
-    startArrowhead?: T extends "arrow"
+    startArrowhead?: T extends
+      | "arrow"
+      | "pathArrow"
       ? ExcalidrawArrowElement["startArrowhead"] | ExcalidrawElbowArrowElement["startArrowhead"]
       : never;
-    endArrowhead?: T extends "arrow"
+    endArrowhead?: T extends
+      | "arrow"
+      | "pathArrow"
       ? ExcalidrawArrowElement["endArrowhead"] | ExcalidrawElbowArrowElement["endArrowhead"]
       : never;
     elbowed?: boolean;
     fixedSegments?: FixedSegment[] | null;
   }): NonDeleted<
-    T extends "arrow" | "line"
+    T extends "pathArrow"
+      ? ExcalidrawPathArrowElement
+      : T extends "arrow" | "line"
       ? ExcalidrawLinearElement
       : T extends "freedraw"
       ? ExcalidrawFreeDrawElement
@@ -241,6 +265,8 @@ export class API {
       ? ExcalidrawFrameElement
       : T extends "magicframe"
       ? ExcalidrawMagicFrameElement
+      : T extends ExcalidrawSmartShapeElement["type"]
+      ? Extract<ExcalidrawSmartShapeElement, { type: T }>
       : ExcalidrawGenericElement
   > => {
     let element: Mutable<ExcalidrawElement> = null!;
@@ -299,6 +325,21 @@ export class API {
           ...base,
         });
         break;
+      case "star":
+        element = newElement({
+          type,
+          ...base,
+          pointCount: rest.pointCount,
+          pointSize: rest.pointSize,
+        });
+        break;
+      case "polygon":
+        element = newElement({
+          type,
+          ...base,
+          sides: rest.sides,
+        });
+        break;
       case "embeddable":
         element = newEmbeddableElement({
           type: "embeddable",
@@ -349,6 +390,7 @@ export class API {
         });
         break;
       case "line":
+      case "pathArrow":
         element = newLinearElement({
           ...base,
           width,
@@ -358,6 +400,19 @@ export class API {
             pointFrom<LocalPoint>(0, 0),
             pointFrom<LocalPoint>(100, 100),
           ],
+          polygon: rest.polygon,
+          pointRoundness: rest.pointRoundness,
+          headSize: rest.headSize,
+          headWidth: rest.headWidth,
+          startHeadLength: rest.startHeadLength,
+          endHeadLength: rest.endHeadLength,
+          startHeadWidth: rest.startHeadWidth,
+          endHeadWidth: rest.endHeadWidth,
+          pathBodyWidth: rest.pathBodyWidth,
+          pathArrowRadius: rest.pathArrowRadius,
+          bodyWidth: rest.bodyWidth,
+          startArrowhead: rest.startArrowhead,
+          endArrowhead: rest.endArrowhead,
         });
         break;
       case "image":

@@ -236,6 +236,43 @@ describe("exportToSvg", () => {
     // the masked arrow group still renders its line (not clipped away)
     expect(svgElement.querySelector("g[mask] path")).not.toBeNull();
   });
+
+  it("renders a long-arrow label without masking its filled body", async () => {
+    const arrow = API.createElement({
+      type: "pathArrow",
+      id: "transparent-label-path-arrow",
+      width: 200,
+      height: 100,
+      points: [pointFrom<LocalPoint>(0, 0), pointFrom<LocalPoint>(200, 100)],
+      backgroundColor: "#1971c2",
+      fillStyle: "solid",
+      endArrowhead: "arrow",
+      endHeadLength: 40,
+      endHeadWidth: 60,
+      pathBodyWidth: 24,
+      boundElements: [{ type: "text", id: "transparent-label" }],
+    });
+    const label = API.createElement({
+      type: "text",
+      id: "transparent-label",
+      text: "label",
+      width: 50,
+      height: 20,
+      backgroundColor: "transparent",
+      containerId: arrow.id,
+    });
+
+    const svgElement = await exportUtils.exportToSvg(
+      [arrow, label] as NonDeletedExcalidrawElement[],
+      DEFAULT_OPTIONS,
+      null,
+    );
+
+    expect(
+      svgElement.querySelector(`#mask-${arrow.id}`),
+    ).not.toBeInTheDocument();
+    expect(svgElement.querySelector("g[mask]")).not.toBeInTheDocument();
+  });
 });
 
 describe("exporting frames", () => {

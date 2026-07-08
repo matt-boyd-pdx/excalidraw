@@ -34,6 +34,7 @@ import {
   getCenterForBounds,
   getCubicBezierCurveBound,
   getDiamondPoints,
+  getElementAbsoluteCoords,
   getElementBounds,
   pointInsideBounds,
 } from "./bounds";
@@ -48,6 +49,7 @@ import {
   isTextElement,
 } from "./typeChecks";
 import {
+  deconstructSmartShapeElement,
   deconstructDiamondElement,
   deconstructLinearOrFreeDrawElement,
   deconstructRectanguloidElement,
@@ -67,6 +69,7 @@ import type {
   ElementsMap,
   ExcalidrawArrowElement,
   ExcalidrawBindableElement,
+  ExcalidrawSmartShapeElement,
   ExcalidrawDiamondElement,
   ExcalidrawElement,
   ExcalidrawEllipseElement,
@@ -82,6 +85,10 @@ import type {
 export const shouldTestInside = (element: ExcalidrawElement) => {
   if (element.type === "arrow") {
     return false;
+  }
+
+  if (element.type === "pathArrow") {
+    return true;
   }
 
   const isDraggableFromInside =
@@ -156,11 +163,16 @@ export const hitElementItself = ({
 
   // Hit test against the extended, rotated bounding box of the element first
   const bounds = getElementBounds(element, elementsMap, true);
+  const [, , , , centerX, centerY] = getElementAbsoluteCoords(
+    element,
+    elementsMap,
+  );
   const hitBounds = isPointInRotatedBounds(
     point,
     bounds,
     element.angle,
     threshold,
+    pointFrom<GlobalPoint>(centerX, centerY),
   );
 
   // PERF: Bail out early if the point is not even in the
@@ -196,11 +208,12 @@ const isPointInRotatedBounds = (
   bounds: Bounds,
   angle: Radians,
   tolerance = 0,
+  rotationCenter = getCenterForBounds(bounds),
 ) => {
   const adjustedPoint =
     angle === 0
       ? point
-      : pointRotateRads(point, getCenterForBounds(bounds), -angle as Radians);
+      : pointRotateRads(point, rotationCenter, -angle as Radians);
 
   return isPointWithinBounds(
     pointFrom(bounds[0] - tolerance, bounds[1] - tolerance),
@@ -216,7 +229,17 @@ export const hitElementBoundingBox = (
   tolerance = 0,
 ) => {
   const bounds = getElementBounds(element, elementsMap, true);
-  return isPointInRotatedBounds(point, bounds, element.angle, tolerance);
+  const [, , , , centerX, centerY] = getElementAbsoluteCoords(
+    element,
+    elementsMap,
+  );
+  return isPointInRotatedBounds(
+    point,
+    bounds,
+    element.angle,
+    tolerance,
+    pointFrom<GlobalPoint>(centerX, centerY),
+  );
 };
 
 export const hitElementBoundingBoxOnly = (
@@ -289,17 +312,18 @@ const bindingBorderTest = (
     }
   }
 
-  // Do the intersection test against the element since it's close enough
+  const distance = distanceToElement(element, elementsMap, p);
+
+  if (shouldTestInside) {
+    return isPointInElement(p, element, elementsMap) || distance <= tolerance;
+  }
+
   const intersections = intersectElementWithLineSegment(
     element,
     elementsMap,
     lineSegment(elementCenterPoint(element, elementsMap), p),
   );
-  const distance = distanceToElement(element, elementsMap, p);
-
-  return shouldTestInside
-    ? intersections.length === 0 || distance <= tolerance
-    : intersections.length > 0 && distance <= t;
+  return intersections.length > 0 && distance <= t;
 };
 
 export const getAllHoveredElementAtPoint = (
@@ -469,6 +493,15 @@ export const intersectElementWithLineSegment = (
         elementsMap,
         line,
         offset,
+        onlyFirst,
+      );
+    case "pathArrow":
+    case "star":
+    case "polygon":
+      return intersectSmartShapeWithLineSegment(
+        element,
+        elementsMap,
+        line,
         onlyFirst,
       );
     case "ellipse":
@@ -657,6 +690,33 @@ const intersectRectanguloidWithLineSegment = (
   return intersections;
 };
 
+const intersectSmartShapeWithLineSegment = (
+  element: ExcalidrawSmartShapeElement,
+  elementsMap: ElementsMap,
+  l: LineSegment<GlobalPoint>,
+  onlyFirst = false,
+): GlobalPoint[] => {
+  const center = elementCenterPoint(element, elementsMap);
+
+  const rotatedA = pointRotateRads(l[0], center, -element.angle as Radians);
+  const rotatedB = pointRotateRads(l[1], center, -element.angle as Radians);
+  const rotatedIntersector = lineSegment(rotatedA, rotatedB);
+
+  const [sides] = deconstructSmartShapeElement(element);
+  const intersections: GlobalPoint[] = [];
+
+  lineIntersections(
+    sides,
+    rotatedIntersector,
+    intersections,
+    center,
+    element.angle,
+    onlyFirst,
+  );
+
+  return intersections;
+};
+
 /**
  *
  * @param element
@@ -759,7 +819,8 @@ export const isPointInElement = (
   elementsMap: ElementsMap,
 ) => {
   if (
-    (isLinearElement(element) || isFreeDrawElement(element)) &&
+    ((isLinearElement(element) && element.type !== "pathArrow") ||
+      isFreeDrawElement(element)) &&
     !isPathALoop(element.points)
   ) {
     // There isn't any "inside" for a non-looping path

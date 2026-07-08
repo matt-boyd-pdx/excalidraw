@@ -26,7 +26,7 @@ import type { AppState } from "@excalidraw/excalidraw/types";
 import type { MapEntry, Mutable } from "@excalidraw/common/utility-types";
 import type { Bounds } from "@excalidraw/common";
 
-import { getCenterForBounds } from "./bounds";
+import { getSmartShapePoints, getCenterForBounds } from "./bounds";
 import {
   getAllHoveredElementAtPoint,
   getHoveredElementForBinding,
@@ -50,8 +50,10 @@ import {
   isBindableElement,
   isBoundToContainer,
   isElbowArrow,
+  isLineElement,
   isRectangularElement,
   isRectanguloidElement,
+  isSmartShapeElement,
   isTextElement,
 } from "./typeChecks";
 
@@ -2821,6 +2823,51 @@ export const getBindingSideMidPoint = (
     }
 
     return pointRotateRads(pointFrom(x, y), center, bindableElement.angle);
+  }
+
+  if (
+    isSmartShapeElement(bindableElement) ||
+    (isLineElement(bindableElement) && bindableElement.polygon)
+  ) {
+    const direction = {
+      left: [-1, 0],
+      right: [1, 0],
+      top: [0, -1],
+      bottom: [0, 1],
+      "top-left": [-0.707, -0.707],
+      "top-right": [0.707, -0.707],
+      "bottom-right": [0.707, 0.707],
+      "bottom-left": [-0.707, 0.707],
+    }[side];
+
+    if (!direction) {
+      return null;
+    }
+
+    const localCenter = pointFrom(
+      bindableElement.width / 2,
+      bindableElement.height / 2,
+    );
+    const outlinePoints = isSmartShapeElement(bindableElement)
+      ? getSmartShapePoints(bindableElement)
+      : bindableElement.points;
+    const outlinePoint = outlinePoints.reduce((best, point) =>
+      (point[0] - localCenter[0]) * direction[0] +
+        (point[1] - localCenter[1]) * direction[1] >
+      (best[0] - localCenter[0]) * direction[0] +
+        (best[1] - localCenter[1]) * direction[1]
+        ? point
+        : best,
+    );
+
+    return pointRotateRads(
+      pointFrom(
+        bindableElement.x + outlinePoint[0] + direction[0] * OFFSET,
+        bindableElement.y + outlinePoint[1] + direction[1] * OFFSET,
+      ),
+      center,
+      bindableElement.angle,
+    );
   }
 
   if (bindableElement.type === "ellipse") {

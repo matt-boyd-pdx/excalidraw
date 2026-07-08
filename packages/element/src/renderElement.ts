@@ -58,7 +58,7 @@ import {
   isLinearElement,
   isFreeDrawElement,
   isInitializedImageElement,
-  isArrowElement,
+  isArrowLikeTextContainer,
   hasBoundTextElement,
   isMagicFrameElement,
   isImageElement,
@@ -262,7 +262,7 @@ const generateElementCanvas = (
   const boundTextCanvas = document.createElement("canvas");
   const boundTextCanvasContext = boundTextCanvas.getContext("2d")!;
 
-  if (isArrowElement(element) && boundTextElement) {
+  if (isArrowLikeTextContainer(element) && boundTextElement) {
     const [x1, y1, x2, y2] = getElementAbsoluteCoords(element, elementsMap);
     // Take max dimensions of arrow canvas so that when canvas is rotated
     // the arrow doesn't get clipped
@@ -304,21 +304,24 @@ const generateElementCanvas = (
       offsetY -
       padding * scale;
     boundTextCanvasContext.translate(-shiftX, -shiftY);
-    // Clear the bound text area
-    boundTextCanvasContext.clearRect(
-      -(boundTextElement.width / 2 + BOUND_TEXT_PADDING) *
-        window.devicePixelRatio *
-        scale,
-      -(boundTextElement.height / 2 + BOUND_TEXT_PADDING) *
-        window.devicePixelRatio *
-        scale,
-      (boundTextElement.width + BOUND_TEXT_PADDING * 2) *
-        window.devicePixelRatio *
-        scale,
-      (boundTextElement.height + BOUND_TEXT_PADDING * 2) *
-        window.devicePixelRatio *
-        scale,
-    );
+    if (element.type !== "pathArrow") {
+      // Clear the bound text area on thin linear elements. A path arrow has a
+      // filled body, so its label should render over that body transparently.
+      boundTextCanvasContext.clearRect(
+        -(boundTextElement.width / 2 + BOUND_TEXT_PADDING) *
+          window.devicePixelRatio *
+          scale,
+        -(boundTextElement.height / 2 + BOUND_TEXT_PADDING) *
+          window.devicePixelRatio *
+          scale,
+        (boundTextElement.width + BOUND_TEXT_PADDING * 2) *
+          window.devicePixelRatio *
+          scale,
+        (boundTextElement.height + BOUND_TEXT_PADDING * 2) *
+          window.devicePixelRatio *
+          scale,
+      );
+    }
   }
 
   return {
@@ -396,6 +399,9 @@ const drawElementOnCanvas = (
     case "iframe":
     case "embeddable":
     case "diamond":
+    case "pathArrow":
+    case "star":
+    case "polygon":
     case "ellipse": {
       context.lineJoin = "round";
       context.lineCap = "round";
@@ -640,7 +646,7 @@ const generateElementWithCanvas = (
     // regenerate the cached canvas. But we need to in case of labels which are
     // cached alongside the arrow, and we want the labels to remain unrotated
     // with respect to the arrow.
-    (isArrowElement(element) &&
+    (isArrowLikeTextContainer(element) &&
       boundTextElement &&
       element.angle !== prevElementWithCanvas.angle)
   ) {
@@ -682,7 +688,7 @@ const drawElementFromCanvas = (
 
   const boundTextElement = getBoundTextElement(element, allElementsMap);
 
-  if (isArrowElement(element) && boundTextElement) {
+  if (isArrowLikeTextContainer(element) && boundTextElement) {
     const offsetX =
       (elementWithCanvas.boundTextCanvas.width -
         elementWithCanvas.canvas!.width) /
@@ -882,6 +888,9 @@ export const renderElement = (
     case "rectangle":
     case "diamond":
     case "ellipse":
+    case "pathArrow":
+    case "star":
+    case "polygon":
     case "line":
     case "arrow":
     case "image":
@@ -898,7 +907,7 @@ export const renderElement = (
         let shiftY = (y2 - y1) / 2 - (element.y - y1);
         if (isTextElement(element)) {
           const container = getContainerElement(element, elementsMap);
-          if (isArrowElement(container)) {
+          if (isArrowLikeTextContainer(container)) {
             const boundTextCoords =
               LinearElementEditor.getBoundTextElementPosition(
                 container,
@@ -914,7 +923,7 @@ export const renderElement = (
 
         const boundTextElement = getBoundTextElement(element, elementsMap);
 
-        if (isArrowElement(element) && boundTextElement) {
+        if (isArrowLikeTextContainer(element) && boundTextElement) {
           // Draw arrow directly as vector and clear label hole separately.
           // This avoids temp-canvas bitmap blit which introduces resampling blur.
           shiftX = element.width / 2 - (element.x - x1);
@@ -926,37 +935,39 @@ export const renderElement = (
           drawElementOnCanvas(element, rc, context, renderConfig);
           context.restore();
 
-          const [, , , , boundTextCx, boundTextCy] = getElementAbsoluteCoords(
-            boundTextElement,
-            elementsMap,
-          );
-          const holeX =
-            boundTextCx -
-            centerX -
-            boundTextElement.width / 2 -
-            BOUND_TEXT_PADDING;
-          const holeY =
-            boundTextCy -
-            centerY -
-            boundTextElement.height / 2 -
-            BOUND_TEXT_PADDING;
-          const holeWidth = boundTextElement.width + BOUND_TEXT_PADDING * 2;
-          const holeHeight = boundTextElement.height + BOUND_TEXT_PADDING * 2;
-
-          const isTransparentHole =
-            "viewBackgroundColor" in appState &&
-            (appState.viewBackgroundColor === "transparent" ||
-              !appState.viewBackgroundColor);
-          if (!isTransparentHole) {
-            context.save();
-            context.fillStyle = applyDarkModeFilter(
-              renderConfig.canvasBackgroundColor,
-              renderConfig.theme === THEME.DARK,
+          if (element.type !== "pathArrow") {
+            const [, , , , boundTextCx, boundTextCy] = getElementAbsoluteCoords(
+              boundTextElement,
+              elementsMap,
             );
-            context.fillRect(holeX, holeY, holeWidth, holeHeight);
-            context.restore();
-          } else {
-            context.clearRect(holeX, holeY, holeWidth, holeHeight);
+            const holeX =
+              boundTextCx -
+              centerX -
+              boundTextElement.width / 2 -
+              BOUND_TEXT_PADDING;
+            const holeY =
+              boundTextCy -
+              centerY -
+              boundTextElement.height / 2 -
+              BOUND_TEXT_PADDING;
+            const holeWidth = boundTextElement.width + BOUND_TEXT_PADDING * 2;
+            const holeHeight = boundTextElement.height + BOUND_TEXT_PADDING * 2;
+
+            const isTransparentHole =
+              "viewBackgroundColor" in appState &&
+              (appState.viewBackgroundColor === "transparent" ||
+                !appState.viewBackgroundColor);
+            if (!isTransparentHole) {
+              context.save();
+              context.fillStyle = applyDarkModeFilter(
+                renderConfig.canvasBackgroundColor,
+                renderConfig.theme === THEME.DARK,
+              );
+              context.fillRect(holeX, holeY, holeWidth, holeHeight);
+              context.restore();
+            } else {
+              context.clearRect(holeX, holeY, holeWidth, holeHeight);
+            }
           }
         } else {
           context.rotate(element.angle);

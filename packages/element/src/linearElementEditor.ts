@@ -60,7 +60,12 @@ import {
 import { headingIsHorizontal, vectorToHeading } from "./heading";
 import { mutateElement } from "./mutateElement";
 import { getBoundTextElement, handleBindTextResize } from "./textElement";
-import { isArrowElement, isBindingElement, isElbowArrow } from "./typeChecks";
+import {
+  isArrowElement,
+  isBindingElement,
+  isElbowArrow,
+  isPathArrowElement,
+} from "./typeChecks";
 
 import { ShapeCache, toggleLinePolygonState } from "./shape";
 
@@ -912,7 +917,11 @@ export class LinearElementEditor {
     }
 
     let distance = pointDistance(startPoint, endPoint);
-    if (element.points.length > 2 && element.roundness) {
+    if (
+      element.type !== "pathArrow" &&
+      element.points.length > 2 &&
+      element.roundness
+    ) {
       const [lines, curves] = deconstructLinearOrFreeDrawElement(
         element,
         elementsMap,
@@ -1451,7 +1460,22 @@ export class LinearElementEditor {
       return acc;
     }, []);
 
-    scene.mutateElement(element, { points: nextPoints });
+    const nextPointRoundness = isLineElement(element)
+      ? points.reduce((acc: boolean[], _, index) => {
+          const isCurved =
+            element.pointRoundness?.[index] ?? !!element.roundness;
+          acc.push(isCurved);
+          if (selectedPointsIndices.includes(index)) {
+            acc.push(isCurved);
+          }
+          return acc;
+        }, [])
+      : undefined;
+
+    scene.mutateElement(element, {
+      points: nextPoints,
+      ...(nextPointRoundness ? { pointRoundness: nextPointRoundness } : {}),
+    });
 
     // temp hack to ensure the line doesn't move when adding point to the end,
     // potentially expanding the bounding box
@@ -1491,6 +1515,14 @@ export class LinearElementEditor {
     const nextPoints = element.points.filter((_, idx) => {
       return !pointIndices.includes(idx);
     });
+    const nextPointRoundness = isLineElement(element)
+      ? element.points
+          .map(
+            (_, index) =>
+              element.pointRoundness?.[index] ?? !!element.roundness,
+          )
+          .filter((_, index) => !pointIndices.includes(index))
+      : undefined;
 
     const isPolygon = isLineElement(element) && element.polygon;
 
@@ -1519,6 +1551,7 @@ export class LinearElementEditor {
       normalizedPoints,
       offsetX,
       offsetY,
+      nextPointRoundness ? { pointRoundness: nextPointRoundness } : undefined,
     );
   }
 
@@ -1528,6 +1561,17 @@ export class LinearElementEditor {
     addedPoints: LocalPoint[],
   ) {
     const nextPoints = [...element.points, ...addedPoints];
+    const currentPointRoundness = isLineElement(element)
+      ? element.points.map(
+          (_, index) => element.pointRoundness?.[index] ?? !!element.roundness,
+        )
+      : undefined;
+    const nextPointRoundness = currentPointRoundness
+      ? [
+          ...currentPointRoundness,
+          ...addedPoints.map(() => currentPointRoundness.every(Boolean)),
+        ]
+      : undefined;
 
     if (isLineElement(element) && element.polygon) {
       nextPoints[0] = pointFrom(
@@ -1548,6 +1592,7 @@ export class LinearElementEditor {
       normalizedPoints,
       offsetX,
       offsetY,
+      nextPointRoundness ? { pointRoundness: nextPointRoundness } : undefined,
     );
   }
 
@@ -1720,7 +1765,23 @@ export class LinearElementEditor {
       ...element.points.slice(segmentMidpoint.index!),
     ];
 
-    scene.mutateElement(element, { points });
+    const currentPointRoundness = isLineElement(element)
+      ? element.points.map(
+          (_, index) => element.pointRoundness?.[index] ?? !!element.roundness,
+        )
+      : undefined;
+    const pointRoundness = currentPointRoundness
+      ? [
+          ...currentPointRoundness.slice(0, segmentMidpoint.index!),
+          currentPointRoundness.every(Boolean),
+          ...currentPointRoundness.slice(segmentMidpoint.index!),
+        ]
+      : undefined;
+
+    scene.mutateElement(element, {
+      points,
+      ...(pointRoundness ? { pointRoundness } : {}),
+    });
 
     ret.pointerDownState = {
       ...linearElementEditor.initialState,
@@ -1743,6 +1804,7 @@ export class LinearElementEditor {
     otherUpdates?: {
       startBinding?: FixedPointBinding | null;
       endBinding?: FixedPointBinding | null;
+      pointRoundness?: readonly boolean[];
     },
     options?: {
       isDragging?: boolean;
@@ -1844,6 +1906,12 @@ export class LinearElementEditor {
     boundTextElement: ExcalidrawTextElementWithContainer,
     elementsMap: ElementsMap,
   ): { x: number; y: number } => {
+    if (isLineElement(element) && element.polygon) {
+      return {
+        x: boundTextElement.x,
+        y: boundTextElement.y,
+      };
+    }
     const points = LinearElementEditor.getPointsGlobalCoordinates(
       element,
       elementsMap,
@@ -1985,6 +2053,20 @@ export class LinearElementEditor {
     elementsMap: ElementsMap,
     includeBoundText: boolean = false,
   ): [number, number, number, number, number, number] => {
+    if (isPathArrowElement(element)) {
+      const xs = element.points.map((point) => point[0]);
+      const ys = element.points.map((point) => point[1]);
+      const minX = Math.min(...xs, 0);
+      const minY = Math.min(...ys, 0);
+      const maxX = Math.max(...xs, 0);
+      const maxY = Math.max(...ys, 0);
+      const x1 = element.x + minX;
+      const y1 = element.y + minY;
+      const x2 = element.x + maxX;
+      const y2 = element.y + maxY;
+      return [x1, y1, x2, y2, (x1 + x2) / 2, (y1 + y2) / 2];
+    }
+
     const shape = ShapeCache.generateElementShape(element, null);
 
     // first element is always the curve

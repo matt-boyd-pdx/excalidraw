@@ -27,6 +27,12 @@ import {
   calculateFixedPointForNonElbowArrowBinding,
   getNonDeletedElements,
   normalizeArrowhead,
+  normalizePathArrowBodyWidth,
+  normalizePathArrowHeadSize,
+  normalizePathArrowRadius,
+  normalizePolygonSides,
+  normalizeStarPoints,
+  normalizeStarPointSize,
   isPointInElement,
   isValidPolygon,
   projectFixedPointOntoDiagonal,
@@ -43,6 +49,7 @@ import { getContainerElement } from "@excalidraw/element";
 import { detectLineHeight } from "@excalidraw/element";
 import {
   isArrowBoundToElement,
+  isArrowLikeTextContainer,
   isArrowElement,
   isElbowArrow,
   isLinearElement,
@@ -207,6 +214,9 @@ export const AllowedExcalidrawActiveTools: Record<
   rectangle: true,
   diamond: true,
   ellipse: true,
+  pathArrow: true,
+  star: true,
+  polygon: true,
   line: true,
   image: true,
   arrow: true,
@@ -574,12 +584,16 @@ export const restoreElement = (
         scale: element.scale || [1, 1],
         crop: element.crop ?? null,
       });
+    case "pathArrow":
     case "line":
     // @ts-ignore LEGACY type
     // eslint-disable-next-line no-fallthrough
     case "draw":
       const startArrowhead = normalizeArrowhead(element.startArrowhead);
-      const endArrowhead = normalizeArrowhead(element.endArrowhead);
+      const endArrowhead =
+        element.type === "pathArrow" && element.endArrowhead === undefined
+          ? "arrow"
+          : normalizeArrowhead(element.endArrowhead);
       let x = element.x;
       let y = element.y;
       let points = restoreLinearElementPoints(
@@ -598,8 +612,9 @@ export const restoreElement = (
           } as ExcalidrawLinearElement));
       }
 
+      const sourceLine = isLineElement(element) ? element : null;
       const restoredLine = restoreElementWithProperties(element, {
-        type: "line",
+        type: element.type === "pathArrow" ? "pathArrow" : "line",
         startBinding: null,
         endBinding: null,
         startArrowhead,
@@ -607,11 +622,65 @@ export const restoreElement = (
         points,
         x,
         y,
-        ...(isLineElement(element)
+        ...(sourceLine
           ? {
               polygon: isValidPolygon(points)
-                ? element.polygon ?? false
+                ? sourceLine.polygon ?? false
                 : false,
+              ...(Array.isArray(sourceLine.pointRoundness)
+                ? {
+                    pointRoundness: points.map((_, index) =>
+                      typeof sourceLine.pointRoundness?.[index] === "boolean"
+                        ? sourceLine.pointRoundness[index]
+                        : !!sourceLine.roundness,
+                    ),
+                  }
+                : {}),
+            }
+          : {}),
+        ...(element.type === "pathArrow"
+          ? {
+              headSize: normalizePathArrowHeadSize(element.headSize),
+              headWidth:
+                typeof element.headWidth === "number" &&
+                Number.isFinite(element.headWidth) &&
+                element.headWidth > 0
+                  ? element.headWidth
+                  : undefined,
+              startHeadLength:
+                typeof element.startHeadLength === "number" &&
+                Number.isFinite(element.startHeadLength) &&
+                element.startHeadLength >= 0
+                  ? element.startHeadLength
+                  : undefined,
+              endHeadLength:
+                typeof element.endHeadLength === "number" &&
+                Number.isFinite(element.endHeadLength) &&
+                element.endHeadLength >= 0
+                  ? element.endHeadLength
+                  : undefined,
+              startHeadWidth:
+                typeof element.startHeadWidth === "number" &&
+                Number.isFinite(element.startHeadWidth) &&
+                element.startHeadWidth > 0
+                  ? element.startHeadWidth
+                  : undefined,
+              endHeadWidth:
+                typeof element.endHeadWidth === "number" &&
+                Number.isFinite(element.endHeadWidth) &&
+                element.endHeadWidth > 0
+                  ? element.endHeadWidth
+                  : undefined,
+              pathBodyWidth:
+                typeof element.pathBodyWidth === "number" &&
+                Number.isFinite(element.pathBodyWidth) &&
+                element.pathBodyWidth > 0
+                  ? element.pathBodyWidth
+                  : undefined,
+              pathArrowRadius: normalizePathArrowRadius(
+                element.pathArrowRadius,
+              ),
+              bodyWidth: normalizePathArrowBodyWidth(element.bodyWidth),
             }
           : {}),
         ...getSizeFromPoints(points),
@@ -694,6 +763,15 @@ export const restoreElement = (
     case "iframe":
     case "embeddable":
       return restoreElementWithProperties(element, {});
+    case "star":
+      return restoreElementWithProperties(element, {
+        pointCount: normalizeStarPoints(element.pointCount),
+        pointSize: normalizeStarPointSize(element.pointSize),
+      });
+    case "polygon":
+      return restoreElementWithProperties(element, {
+        sides: normalizePolygonSides(element.sides),
+      });
     case "magicframe":
     case "frame":
       return restoreElementWithProperties(element, {
@@ -771,7 +849,7 @@ const repairBoundElement = (
     : null;
 
   (boundElement as Mutable<typeof boundElement>).angle = (
-    isArrowElement(container) ? 0 : container?.angle ?? 0
+    isArrowLikeTextContainer(container) ? 0 : container?.angle ?? 0
   ) as Radians;
 
   if (!container) {

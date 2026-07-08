@@ -1,10 +1,14 @@
 import type { ElementOrToolType } from "@excalidraw/excalidraw/types";
 
+const isSmartShapeType = (type: ElementOrToolType) =>
+  type === "pathArrow" || type === "star" || type === "polygon";
+
 export const hasBackground = (type: ElementOrToolType) =>
   type === "rectangle" ||
   type === "iframe" ||
   type === "embeddable" ||
   type === "ellipse" ||
+  isSmartShapeType(type) ||
   type === "diamond" ||
   type === "line" ||
   type === "freedraw";
@@ -12,6 +16,7 @@ export const hasBackground = (type: ElementOrToolType) =>
 export const hasStrokeColor = (type: ElementOrToolType) =>
   type === "rectangle" ||
   type === "ellipse" ||
+  isSmartShapeType(type) ||
   type === "diamond" ||
   type === "freedraw" ||
   type === "arrow" ||
@@ -24,6 +29,7 @@ export const hasStrokeWidth = (type: ElementOrToolType) =>
   type === "iframe" ||
   type === "embeddable" ||
   type === "ellipse" ||
+  isSmartShapeType(type) ||
   type === "diamond" ||
   type === "freedraw" ||
   type === "arrow" ||
@@ -34,6 +40,7 @@ export const hasStrokeStyle = (type: ElementOrToolType) =>
   type === "iframe" ||
   type === "embeddable" ||
   type === "ellipse" ||
+  isSmartShapeType(type) ||
   type === "diamond" ||
   type === "arrow" ||
   type === "line";
@@ -50,4 +57,5 @@ export const canChangeRoundness = (type: ElementOrToolType) =>
 
 export const toolIsArrow = (type: ElementOrToolType) => type === "arrow";
 
-export const canHaveArrowheads = (type: ElementOrToolType) => type === "arrow";
+export const canHaveArrowheads = (type: ElementOrToolType) =>
+  type === "arrow" || type === "pathArrow";

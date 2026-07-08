@@ -22,7 +22,7 @@ import { LinearElementEditor } from "@excalidraw/element";
 import { getBoundTextElement, getContainerElement } from "@excalidraw/element";
 import { getLineHeightInPx } from "@excalidraw/element";
 import {
-  isArrowElement,
+  isArrowLikeTextContainer,
   isIframeLikeElement,
   isInitializedImageElement,
   isTextElement,
@@ -100,7 +100,7 @@ const renderElementToSvg = (
   let cy = (y2 - y1) / 2 - (element.y - y1);
   if (isTextElement(element)) {
     const container = getContainerElement(element, elementsMap);
-    if (isArrowElement(container)) {
+    if (isArrowLikeTextContainer(container)) {
       const [x1, y1, x2, y2] = getElementAbsoluteCoords(container, elementsMap);
 
       const boundTextCoords = LinearElementEditor.getBoundTextElementPosition(
@@ -147,6 +147,8 @@ const renderElementToSvg = (
     }
     case "rectangle":
     case "diamond":
+    case "star":
+    case "polygon":
     case "ellipse": {
       const shape = ShapeCache.generateElementShape(element, renderConfig);
       const node = roughSVGDrawWithPrecision(
@@ -279,10 +281,13 @@ const renderElementToSvg = (
       break;
     }
     case "line":
+    case "pathArrow":
     case "arrow": {
       const boundText = getBoundTextElement(element, elementsMap);
+      const shouldMaskBoundText =
+        Boolean(boundText) && element.type !== "pathArrow";
       const maskPath = svgRoot.ownerDocument.createElementNS(SVG_NS, "mask");
-      if (boundText) {
+      if (boundText && shouldMaskBoundText) {
         maskPath.setAttribute("id", `mask-${element.id}`);
         const maskRectVisible = svgRoot.ownerDocument.createElementNS(
           SVG_NS,
@@ -333,12 +338,18 @@ const renderElementToSvg = (
         maskPath.appendChild(maskRectInvisible);
       }
       const group = svgRoot.ownerDocument.createElementNS(SVG_NS, "g");
-      if (boundText) {
+      if (shouldMaskBoundText) {
         group.setAttribute("mask", `url(#mask-${element.id})`);
       }
       group.setAttribute("stroke-linecap", "round");
 
-      const shapes = ShapeCache.generateElementShape(element, renderConfig);
+      const generatedShape = ShapeCache.generateElementShape(
+        element,
+        renderConfig,
+      );
+      const shapes = Array.isArray(generatedShape)
+        ? generatedShape
+        : [generatedShape];
       shapes.forEach((shape) => {
         const node = roughSVGDrawWithPrecision(
           rsvg,
@@ -365,10 +376,11 @@ const renderElementToSvg = (
         group.appendChild(node);
       });
 
+      const nodes = shouldMaskBoundText ? [group, maskPath] : [group];
       const g = maybeWrapNodesInFrameClipPath(
         element,
         root,
-        [group, maskPath],
+        nodes,
         renderConfig.frameRendering,
         elementsMap,
       );
@@ -377,7 +389,9 @@ const renderElementToSvg = (
         root.appendChild(g);
       } else {
         addToRoot(group, element);
-        root.append(maskPath);
+        if (shouldMaskBoundText) {
+          root.append(maskPath);
+        }
       }
       break;
     }

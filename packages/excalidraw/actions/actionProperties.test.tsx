@@ -1,4 +1,9 @@
-import { fireEvent, queryByTestId } from "@testing-library/react";
+import {
+  fireEvent,
+  queryByTestId,
+  screen,
+  within,
+} from "@testing-library/react";
 
 import {
   COLOR_PALETTE,
@@ -7,6 +12,13 @@ import {
   FONT_FAMILY,
   STROKE_WIDTH,
 } from "@excalidraw/common";
+import {
+  computeBoundTextPosition,
+  getBoundTextElement,
+  getSmartShapePoints,
+  LinearElementEditor,
+} from "@excalidraw/element";
+import { pointFrom, type LocalPoint, type Radians } from "@excalidraw/math";
 
 import { Excalidraw } from "../index";
 import { API } from "../tests/helpers/api";
@@ -19,6 +31,389 @@ describe("element locking", () => {
   });
 
   describe("properties when tool selected", () => {
+    it("only offers no arrowhead and the filled triangle arrowhead", () => {
+      UI.clickTool("arrow");
+
+      fireEvent.click(screen.getByRole("button", { name: "arrowhead_end" }));
+      const picker = screen.getByRole("dialog", { name: "arrowhead_end" });
+
+      expect(within(picker).getAllByRole("button")).toHaveLength(2);
+      expect(within(picker).queryByText("More options")).toBe(null);
+    });
+
+    it.each(["start", "end"] as const)(
+      "copies the opposite long-arrow head when enabling the %s head",
+      (position) => {
+        const arrow = API.createElement({
+          type: "pathArrow",
+          startArrowhead: position === "start" ? null : "arrow",
+          endArrowhead: position === "end" ? null : "arrow",
+          startHeadLength: position === "start" ? 13 : 87,
+          endHeadLength: position === "end" ? 13 : 87,
+          startHeadWidth: position === "start" ? 23 : 97,
+          endHeadWidth: position === "end" ? 23 : 97,
+        });
+        API.setElements([arrow]);
+        API.setSelectedElements([arrow]);
+
+        fireEvent.click(
+          screen.getByRole("button", { name: `arrowhead_${position}` }),
+        );
+        const picker = screen.getByRole("dialog", {
+          name: `arrowhead_${position}`,
+        });
+        fireEvent.click(
+          within(picker).getByRole("button", { name: "Triangle" }),
+        );
+
+        const [updated] = API.getSelectedElements();
+        expect(updated.type).toBe("pathArrow");
+        if (updated.type !== "pathArrow") {
+          throw new Error("Expected a long arrow");
+        }
+        expect(updated[`${position}Arrowhead`]).toBe("arrow");
+        expect(updated[`${position}HeadLength`]).toBe(87);
+        expect(updated[`${position}HeadWidth`]).toBe(97);
+      },
+    );
+
+    it("configures the long arrow curve radius as a percentage", () => {
+      const arrow = API.createElement({
+        type: "pathArrow",
+        pathArrowRadius: 0.25,
+      });
+      API.setElements([arrow]);
+      API.setSelectedElements([arrow]);
+
+      const slider = screen.getByTestId("pathArrowRadius");
+      expect(slider).toHaveValue("25");
+      expect(slider).toHaveAttribute("min", "0");
+      expect(slider).toHaveAttribute("max", "45");
+      expect(screen.queryByText("Edges")).toBe(null);
+      expect(screen.queryByText("Smart shape")).toBe(null);
+
+      fireEvent.change(slider, { target: { value: "40" } });
+
+      const [selected] = API.getSelectedElements();
+      expect(selected.type).toBe("pathArrow");
+      expect(
+        selected.type === "pathArrow" ? selected.pathArrowRadius : null,
+      ).toBe(0.4);
+    });
+
+    it.each(["pathArrow", "star", "polygon"] as const)(
+      "converts a %s smart shape to an editable polygon",
+      (type) => {
+        const shape =
+          type === "pathArrow"
+            ? API.createElement({
+                type,
+                points: [
+                  pointFrom<LocalPoint>(0, 0),
+                  pointFrom<LocalPoint>(160, 40),
+                ],
+                width: 160,
+                height: 40,
+                pathBodyWidth: 24,
+              })
+            : type === "star"
+            ? API.createElement({
+                type,
+                width: 100,
+                height: 100,
+                pointCount: 7,
+                pointSize: 0.5,
+              })
+            : API.createElement({
+                type,
+                width: 100,
+                height: 100,
+                sides: 8,
+              });
+        const outlineLength = getSmartShapePoints(shape).length;
+        API.setElements([shape]);
+        API.setSelectedElements([shape]);
+
+        const convertButton = screen.getByTitle("Convert to polygon");
+        expect(convertButton).toHaveClass("standalone");
+        fireEvent.click(convertButton);
+
+        const [converted] = API.getSelectedElements();
+        expect(converted.type).toBe("line");
+        if (converted.type !== "line") {
+          throw new Error("Expected an editable polygon line");
+        }
+        expect(converted.polygon).toBe(true);
+        expect(converted.points).toHaveLength(outlineLength + 1);
+        expect(converted.points[0]).toEqual(converted.points.at(-1));
+      },
+    );
+
+    it.each([
+      ["rectangle", 4, false],
+      ["diamond", 4, false],
+      ["ellipse", 16, true],
+    ] as const)(
+      "converts a %s to an editable polygon",
+      (type, outlineLength, hasCurvedPoints) => {
+        const shape = API.createElement({
+          type,
+          width: 180,
+          height: 100,
+        });
+        API.setElements([shape]);
+        API.setSelectedElements([shape]);
+
+        const convertButton = screen.getByTitle("Convert to polygon");
+        expect(convertButton).toHaveClass("standalone");
+        fireEvent.click(convertButton);
+
+        const [converted] = API.getSelectedElements();
+        expect(converted.type).toBe("line");
+        if (converted.type !== "line") {
+          throw new Error("Expected an editable polygon line");
+        }
+        expect(converted.polygon).toBe(true);
+        expect(converted.points).toHaveLength(outlineLength + 1);
+        expect(converted.points[0]).toEqual(converted.points.at(-1));
+        expect(converted.pointRoundness?.every(Boolean)).toBe(hasCurvedPoints);
+      },
+    );
+
+    it("preserves bound text position when converting a long arrow to a polygon", () => {
+      const arrow = API.createElement({
+        type: "pathArrow",
+        points: [pointFrom<LocalPoint>(0, 0), pointFrom<LocalPoint>(180, 60)],
+        width: 180,
+        height: 60,
+        angle: 0.35 as Radians,
+        pathBodyWidth: 24,
+        boundElements: [{ type: "text", id: "converted-label" }],
+      });
+      const label = API.createElement({
+        type: "text",
+        id: "converted-label",
+        text: "Label",
+        width: 60,
+        height: 24,
+        containerId: arrow.id,
+      });
+      API.setElements([arrow, label]);
+      API.setSelectedElements([arrow]);
+      const originalBoundText = getBoundTextElement(
+        arrow,
+        window.h.app.scene.getNonDeletedElementsMap(),
+      );
+      if (!originalBoundText) {
+        throw new Error("Expected bound text");
+      }
+      const originalTextPosition = {
+        ...computeBoundTextPosition(
+          arrow,
+          originalBoundText,
+          window.h.app.scene.getNonDeletedElementsMap(),
+        ),
+        angle: arrow.angle,
+      };
+
+      fireEvent.click(screen.getByTitle("Convert to polygon"));
+
+      const polygon = window.h.elements[0];
+      const boundText = window.h.elements[1];
+      expect(polygon.type).toBe("line");
+      expect(boundText.type).toBe("text");
+      if (polygon.type !== "line" || boundText.type !== "text") {
+        throw new Error("Expected a polygon with bound text");
+      }
+      expect(boundText).toMatchObject({
+        containerId: polygon.id,
+        ...originalTextPosition,
+      });
+    });
+
+    it("applies Edges to all line points outside point-edit mode", () => {
+      const line = API.createElement({
+        type: "line",
+        points: [
+          pointFrom<LocalPoint>(0, 0),
+          pointFrom<LocalPoint>(100, 0),
+          pointFrom<LocalPoint>(100, 100),
+          pointFrom<LocalPoint>(200, 100),
+        ],
+        pointRoundness: [false, true, false, true],
+      });
+      API.setElements([line]);
+      API.setSelectedElements([line]);
+
+      fireEvent.click(screen.getByTestId("edges-round"));
+
+      const [updated] = API.getSelectedElements();
+      expect(updated.type).toBe("line");
+      expect(updated.type === "line" && updated.pointRoundness).toEqual([
+        true,
+        true,
+        true,
+        true,
+      ]);
+    });
+
+    it("applies Edges only to selected line points in point-edit mode", () => {
+      const line = API.createElement({
+        type: "line",
+        points: [
+          pointFrom<LocalPoint>(0, 0),
+          pointFrom<LocalPoint>(100, 0),
+          pointFrom<LocalPoint>(100, 100),
+          pointFrom<LocalPoint>(200, 100),
+        ],
+        pointRoundness: [false, false, false, false],
+      });
+      API.setElements([line]);
+      API.setSelectedElements([line]);
+      const editor = new LinearElementEditor(
+        line,
+        new Map([[line.id, line]]),
+        true,
+      );
+      API.setAppState({
+        selectedLinearElement: {
+          ...editor,
+          selectedPointsIndices: [1, 2],
+        },
+      });
+
+      fireEvent.click(screen.getByTestId("edges-round"));
+
+      const [updated] = API.getSelectedElements();
+      expect(updated.type).toBe("line");
+      expect(updated.type === "line" && updated.pointRoundness).toEqual([
+        false,
+        true,
+        true,
+        false,
+      ]);
+    });
+
+    it("updates both copies of a polygon line's closing point", () => {
+      const line = API.createElement({
+        type: "line",
+        polygon: true,
+        points: [
+          pointFrom<LocalPoint>(0, 0),
+          pointFrom<LocalPoint>(100, 0),
+          pointFrom<LocalPoint>(100, 100),
+          pointFrom<LocalPoint>(0, 0),
+        ],
+        pointRoundness: [false, false, false, false],
+      });
+      API.setElements([line]);
+      API.setSelectedElements([line]);
+      const editor = new LinearElementEditor(
+        line,
+        new Map([[line.id, line]]),
+        true,
+      );
+      API.setAppState({
+        selectedLinearElement: {
+          ...editor,
+          selectedPointsIndices: [0],
+        },
+      });
+
+      fireEvent.click(screen.getByTestId("edges-round"));
+
+      const [updated] = API.getSelectedElements();
+      expect(updated.type === "line" && updated.pointRoundness).toEqual([
+        true,
+        false,
+        false,
+        true,
+      ]);
+    });
+
+    it("merges selected overlapping polygon lines", () => {
+      const first = API.createElement({
+        type: "line",
+        polygon: true,
+        x: 0,
+        y: 0,
+        points: [
+          pointFrom<LocalPoint>(0, 0),
+          pointFrom<LocalPoint>(100, 0),
+          pointFrom<LocalPoint>(100, 100),
+          pointFrom<LocalPoint>(0, 100),
+          pointFrom<LocalPoint>(0, 0),
+        ],
+        pointRoundness: [true, false, true, false, true],
+      });
+      const second = API.createElement({
+        type: "line",
+        polygon: true,
+        x: 50,
+        y: 50,
+        points: [
+          pointFrom<LocalPoint>(0, 0),
+          pointFrom<LocalPoint>(100, 0),
+          pointFrom<LocalPoint>(100, 100),
+          pointFrom<LocalPoint>(0, 100),
+          pointFrom<LocalPoint>(0, 0),
+        ],
+        pointRoundness: [false, true, false, true, false],
+      });
+      API.setElements([first, second]);
+      API.setSelectedElements([first, second]);
+
+      const mergeButton = screen.getByTitle("Merge polygons");
+      expect(mergeButton).toHaveClass("standalone");
+      fireEvent.click(mergeButton);
+
+      const [merged] = API.getSelectedElements();
+      expect(merged.type).toBe("line");
+      if (merged.type !== "line") {
+        throw new Error("Expected a line");
+      }
+      expect(merged.polygon).toBe(true);
+      expect(merged.points).toHaveLength(9);
+      expect(merged.pointRoundness?.filter(Boolean)).toHaveLength(4);
+      expect(
+        window.h.elements.filter((element) => !element.isDeleted),
+      ).toHaveLength(1);
+    });
+
+    it("merges selected overlapping smart polygons into a polygon line", () => {
+      const first = API.createElement({
+        type: "polygon",
+        x: 0,
+        y: 0,
+        width: 100,
+        height: 100,
+        sides: 6,
+      });
+      const second = API.createElement({
+        type: "polygon",
+        x: 50,
+        y: 25,
+        width: 100,
+        height: 100,
+        sides: 5,
+      });
+      API.setElements([first, second]);
+      API.setSelectedElements([first, second]);
+
+      fireEvent.click(screen.getByTitle("Merge polygons"));
+
+      const [merged] = API.getSelectedElements();
+      expect(merged).toMatchObject({
+        id: first.id,
+        type: "line",
+        polygon: true,
+        angle: 0,
+      });
+      expect(
+        window.h.elements.filter((element) => !element.isDeleted),
+      ).toHaveLength(1);
+    });
+
     it("should show active background top picks", () => {
       UI.clickTool("rectangle");
 

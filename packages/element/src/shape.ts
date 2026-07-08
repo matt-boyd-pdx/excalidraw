@@ -14,6 +14,8 @@ import {
 import {
   pointFrom,
   pointDistance,
+  pointsEqual,
+  polygon,
   type LocalPoint,
   pointRotateRads,
 } from "@excalidraw/math";
@@ -61,6 +63,7 @@ import { canChangeRoundness } from "./comparisons";
 import {
   elementCenterPoint,
   getArrowheadPoints,
+  getSmartShapePoints,
   getDiamondPoints,
   getElementAbsoluteCoords,
 } from "./bounds";
@@ -76,7 +79,7 @@ import type {
   Arrowhead,
 } from "./types";
 
-import type { Drawable, Options } from "roughjs/bin/core";
+import type { Drawable, Op, Options } from "roughjs/bin/core";
 import type { Point as RoughPoint } from "roughjs/bin/geometry";
 
 export class ShapeCache {
@@ -229,6 +232,9 @@ export const generateRoughOptions = (
     case "iframe":
     case "embeddable":
     case "diamond":
+    case "pathArrow":
+    case "star":
+    case "polygon":
     case "ellipse": {
       options.fillStyle = element.fillStyle;
       options.fill = isTransparent(element.backgroundColor)
@@ -575,6 +581,110 @@ const getArrowheadShapes = (
   }
 };
 
+export const applyLinePointRoundnessToCurveOps = (
+  sourceOps: readonly Op[],
+  element: ExcalidrawLineElement,
+): Op[] => {
+  const ops = sourceOps.map((op) => ({ ...op, data: [...op.data] }));
+  const strokeStarts = ops.reduce<number[]>((starts, op, index) => {
+    if (op.op === "move") {
+      starts.push(index);
+    }
+    return starts;
+  }, []);
+
+  for (let stroke = 0; stroke < strokeStarts.length; stroke++) {
+    const start = strokeStarts[stroke];
+    const end = strokeStarts[stroke + 1] ?? ops.length;
+    const curveOps = ops
+      .slice(start + 1, end)
+      .filter((op) => op.op === "bcurveTo");
+    if (curveOps.length !== element.points.length - 1) {
+      continue;
+    }
+
+    for (
+      let pointIndex = 1;
+      pointIndex < element.points.length - 1;
+      pointIndex++
+    ) {
+      const isCurved =
+        element.pointRoundness?.[pointIndex] ?? !!element.roundness;
+      if (isCurved) {
+        continue;
+      }
+
+      const incoming = curveOps[pointIndex - 1];
+      const outgoing = curveOps[pointIndex];
+      const previous =
+        pointIndex === 1
+          ? ops[start].data
+          : curveOps[pointIndex - 2].data.slice(4, 6);
+      const current = incoming.data.slice(4, 6);
+      const next = outgoing.data.slice(4, 6);
+
+      incoming.data[2] = current[0] + (previous[0] - current[0]) / 6;
+      incoming.data[3] = current[1] + (previous[1] - current[1]) / 6;
+      outgoing.data[0] = current[0] + (next[0] - current[0]) / 6;
+      outgoing.data[1] = current[1] + (next[1] - current[1]) / 6;
+    }
+
+    const isClosed =
+      element.polygon &&
+      element.points.length > 2 &&
+      pointsEqual(element.points[0], element.points[element.points.length - 1]);
+    const closureIsCurved =
+      (element.pointRoundness?.[0] ?? !!element.roundness) &&
+      (element.pointRoundness?.[element.points.length - 1] ??
+        !!element.roundness);
+    if (isClosed) {
+      const incoming = curveOps[curveOps.length - 1];
+      const outgoing = curveOps[0];
+      const previous = curveOps[curveOps.length - 2].data.slice(4, 6);
+      const current = ops[start].data;
+      const next = outgoing.data.slice(4, 6);
+
+      incoming.data[4] = current[0];
+      incoming.data[5] = current[1];
+      if (closureIsCurved) {
+        incoming.data[2] = current[0] + (previous[0] - next[0]) / 6;
+        incoming.data[3] = current[1] + (previous[1] - next[1]) / 6;
+        outgoing.data[0] = current[0] + (next[0] - previous[0]) / 6;
+        outgoing.data[1] = current[1] + (next[1] - previous[1]) / 6;
+      } else {
+        incoming.data[2] = current[0] + (previous[0] - current[0]) / 6;
+        incoming.data[3] = current[1] + (previous[1] - current[1]) / 6;
+        outgoing.data[0] = current[0] + (next[0] - current[0]) / 6;
+        outgoing.data[1] = current[1] + (next[1] - current[1]) / 6;
+      }
+    }
+  }
+
+  return ops;
+};
+
+const applyLinePointRoundnessToCurve = (
+  curve: Drawable,
+  element: ExcalidrawLineElement,
+): Drawable => ({
+  ...curve,
+  sets: curve.sets.map((set) => ({
+    ...set,
+    ops: applyLinePointRoundnessToCurveOps(set.ops, element),
+  })),
+});
+
+const getLinePointRoundnessMode = (element: ExcalidrawLineElement) => {
+  const states = element.points.map(
+    (_, index) => element.pointRoundness?.[index] ?? !!element.roundness,
+  );
+  return states.every(Boolean)
+    ? "round"
+    : states.every((state) => !state)
+    ? "sharp"
+    : "mixed";
+};
+
 export const generateLinearCollisionShape = (
   element: ExcalidrawLinearElement | ExcalidrawFreeDrawElement,
   elementsMap: ElementsMap,
@@ -593,6 +703,21 @@ export const generateLinearCollisionShape = (
   const center = elementCenterPoint(element, elementsMap);
 
   switch (element.type) {
+    case "pathArrow":
+      return element.points.map((point, index) => {
+        const rotated = pointRotateRads(
+          pointFrom<GlobalPoint>(element.x + point[0], element.y + point[1]),
+          center,
+          element.angle,
+        );
+        return {
+          op: index === 0 ? "move" : "lineTo",
+          data: pointFrom<LocalPoint>(
+            rotated[0] - element.x,
+            rotated[1] - element.y,
+          ),
+        };
+      });
     case "line":
     case "arrow": {
       // points array can be empty in the beginning, so it is important to add
@@ -601,10 +726,42 @@ export const generateLinearCollisionShape = (
         ? element.points
         : [pointFrom<LocalPoint>(0, 0)];
 
+      const transformOps = (ops: { op: string; data: number[] }[]) =>
+        ops.map((op) => ({
+          ...op,
+          data: Array.from({ length: op.data.length / 2 }, (_, index) => {
+            const point = pointRotateRads(
+              pointFrom<GlobalPoint>(
+                element.x + op.data[index * 2],
+                element.y + op.data[index * 2 + 1],
+              ),
+              center,
+              element.angle,
+            );
+            return [point[0] - element.x, point[1] - element.y];
+          }).flat(),
+        }));
+
       if (isElbowArrow(element)) {
         return generator.path(generateElbowArrowShape(points, 16), options)
           .sets[0].ops;
-      } else if (!element.roundness) {
+      } else if (
+        element.type === "line" &&
+        element.pointRoundness &&
+        getLinePointRoundnessMode(element) !== "sharp"
+      ) {
+        return transformOps(
+          applyLinePointRoundnessToCurve(
+            generator.curve(points as unknown as RoughPoint[], options),
+            element,
+          ).sets[0].ops,
+        );
+      } else if (
+        !element.roundness ||
+        (element.type === "line" &&
+          element.pointRoundness &&
+          getLinePointRoundnessMode(element) === "sharp")
+      ) {
         return points.map((point, idx) => {
           const p = pointRotateRads(
             pointFrom<GlobalPoint>(element.x + point[0], element.y + point[1]),
@@ -859,6 +1016,15 @@ const _generateElementShape = (
       }
       return shape;
     }
+    case "pathArrow":
+    case "star":
+    case "polygon": {
+      const shape: ElementShapes[typeof element.type] = generator.polygon(
+        getSmartShapePoints(element) as unknown as RoughPoint[],
+        generateRoughOptions(element, false, isDarkMode),
+      );
+      return shape;
+    }
     case "ellipse": {
       const shape: ElementShapes[typeof element.type] = generator.ellipse(
         element.width / 2,
@@ -901,7 +1067,23 @@ const _generateElementShape = (
             ),
           ];
         }
-      } else if (!element.roundness) {
+      } else if (
+        element.type === "line" &&
+        element.pointRoundness &&
+        getLinePointRoundnessMode(element) !== "sharp"
+      ) {
+        shape = [
+          applyLinePointRoundnessToCurve(
+            generator.curve(points as unknown as RoughPoint[], options),
+            element,
+          ),
+        ];
+      } else if (
+        !element.roundness ||
+        (element.type === "line" &&
+          element.pointRoundness &&
+          getLinePointRoundnessMode(element) === "sharp")
+      ) {
         // curve is always the first element
         // this simplifies finding the curve for an element
         if (options.fill) {
@@ -1082,6 +1264,33 @@ export const getElementShape = <Point extends GlobalPoint | LocalPoint>(
     case "text":
     case "selection":
       return getPolygonShape(element);
+    case "pathArrow":
+    case "star":
+    case "polygon": {
+      const center =
+        element.type === "pathArrow"
+          ? pointFrom<Point>(
+              getElementAbsoluteCoords(element, elementsMap)[4],
+              getElementAbsoluteCoords(element, elementsMap)[5],
+            )
+          : pointFrom<Point>(
+              element.x + element.width / 2,
+              element.y + element.height / 2,
+            );
+
+      return {
+        type: "polygon",
+        data: polygon(
+          ...getSmartShapePoints(element).map(([x, y]) =>
+            pointRotateRads(
+              pointFrom<Point>(element.x + x, element.y + y),
+              center,
+              element.angle,
+            ),
+          ),
+        ),
+      };
+    }
     case "arrow":
     case "line": {
       const roughShape = ShapeCache.generateElementShape(element, null)[0];

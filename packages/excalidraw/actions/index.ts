@@ -20,6 +20,7 @@ export {
   actionChangeTextAlign,
   actionChangeVerticalAlign,
   actionChangeArrowProperties,
+  actionChangeSmartShapeProperties,
 } from "./actionProperties";
 
 export {
@@ -88,7 +89,11 @@ export { actionToggleStats } from "./actionToggleStats";
 export { actionUnbindText, actionBindText } from "./actionBoundText";
 export { actionLink } from "./actionLink";
 export { actionToggleElementLock } from "./actionElementLock";
-export { actionToggleLinearEditor } from "./actionLinearEditor";
+export {
+  actionMergePolygons,
+  actionToggleLinearEditor,
+} from "./actionLinearEditor";
+export { actionConvertToPolygon } from "./actionConvertToPolygon";
 
 export { actionToggleSearchMenu } from "./actionToggleSearchMenu";
 

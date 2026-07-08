@@ -40,9 +40,11 @@ import {
 import type {
   ExcalidrawArrowElement,
   ExcalidrawElement,
+  ExcalidrawLineElement,
   ExcalidrawLinearElement,
   ExcalidrawTextElementWithContainer,
   FontString,
+  NonDeleted,
   NonDeletedExcalidrawElement,
 } from "../src/types";
 
@@ -410,6 +412,75 @@ describe("Test Linear Elements", () => {
   });
 
   describe("Inside editor", () => {
+    it("keeps point edge states aligned when points are added and deleted", () => {
+      const line = API.createElement({
+        type: "line",
+        x: 20,
+        y: 20,
+        points: [
+          pointFrom<LocalPoint>(0, 0),
+          pointFrom<LocalPoint>(40, 0),
+          pointFrom<LocalPoint>(40, 40),
+        ],
+        pointRoundness: [false, true, false],
+      }) as NonDeleted<ExcalidrawLineElement>;
+      API.setElements([line]);
+
+      act(() => {
+        LinearElementEditor.addPoints(line, h.app.scene, [
+          pointFrom<LocalPoint>(80, 40),
+        ]);
+      });
+      expect(line.pointRoundness).toEqual([false, true, false, false]);
+
+      act(() => {
+        LinearElementEditor.deletePoints(line, h.app, [1]);
+      });
+      expect(line.pointRoundness).toEqual([false, false, false]);
+      expect(line.pointRoundness).toHaveLength(line.points.length);
+    });
+
+    it("duplicates the selected point edge state with the point", () => {
+      const line = API.createElement({
+        type: "line",
+        x: 20,
+        y: 20,
+        points: [
+          pointFrom<LocalPoint>(0, 0),
+          pointFrom<LocalPoint>(40, 0),
+          pointFrom<LocalPoint>(40, 40),
+        ],
+        pointRoundness: [false, true, false],
+      }) as NonDeleted<ExcalidrawLineElement>;
+      API.setElements([line]);
+      const editor = new LinearElementEditor(
+        line,
+        h.app.scene.getNonDeletedElementsMap(),
+        true,
+      );
+
+      let appState: ReturnType<
+        typeof LinearElementEditor.duplicateSelectedPoints
+      >;
+      act(() => {
+        appState = LinearElementEditor.duplicateSelectedPoints(
+          {
+            ...h.state,
+            selectedLinearElement: {
+              ...editor,
+              selectedPointsIndices: [1],
+            },
+          },
+          h.app.scene,
+        );
+      });
+
+      expect(line.pointRoundness).toEqual([false, true, true, false]);
+      expect(appState!.selectedLinearElement?.selectedPointsIndices).toEqual([
+        2,
+      ]);
+    });
+
     it("should not drag line and add midpoint when dragged irrespective of threshold", () => {
       createTwoPointerLinearElement("line");
       const line = h.elements[0] as ExcalidrawLinearElement;
@@ -469,6 +540,13 @@ describe("Test Linear Elements", () => {
 
       enterLineEditingMode(line);
 
+      API.setAppState({
+        selectedLinearElement: {
+          ...h.state.selectedLinearElement!,
+          selectedPointsIndices: null,
+        },
+      });
+
       const midPointsWithSharpEdge = LinearElementEditor.getEditorMidPoints(
         line,
         h.app.scene.getNonDeletedElementsMap(),
@@ -479,7 +557,7 @@ describe("Test Linear Elements", () => {
       fireEvent.click(screen.getByTitle("Round"));
 
       expect(renderInteractiveScene.mock.calls.length).toMatchInlineSnapshot(
-        `10`,
+        `11`,
       );
       expect(renderStaticScene.mock.calls.length).toMatchInlineSnapshot(`6`);
 
@@ -1075,6 +1153,22 @@ describe("Test Linear Elements", () => {
         `);
       });
 
+      it("should return correct position for a 2 pointer long arrow", () => {
+        createTwoPointerLinearElement("pathArrow");
+        const arrow = h.elements[0] as ExcalidrawLinearElement;
+        const { textElement, container } = createBoundTextElement(
+          DEFAULT_TEXT,
+          arrow,
+        );
+        expect(
+          LinearElementEditor.getBoundTextElementPosition(
+            container,
+            textElement,
+            arrayToMap(h.elements),
+          ),
+        ).toEqual({ x: 25, y: 10 });
+      });
+
       it("should return correct position for arrow with odd points", () => {
         createThreePointerLinearElement("arrow", {
           type: ROUNDNESS.PROPORTIONAL_RADIUS,
@@ -1171,6 +1265,20 @@ describe("Test Linear Elements", () => {
       expect(
         (h.elements[1] as ExcalidrawTextElementWithContainer).text,
       ).toMatchSnapshot();
+    });
+
+    it("should bind text to a long arrow when enter is pressed", async () => {
+      const arrow = createTwoPointerLinearElement("pathArrow");
+
+      Keyboard.keyPress(KEYS.ENTER);
+
+      expect(h.elements).toHaveLength(2);
+      const text = h.elements[1] as ExcalidrawTextElementWithContainer;
+      expect(text.type).toBe("text");
+      expect(text.containerId).toBe(arrow.id);
+      expect(text.angle).toBe(0);
+      expect(text.backgroundColor).toBe("transparent");
+      expect(arrow.boundElements).toEqual([{ id: text.id, type: "text" }]);
     });
 
     it("should bind text to arrow when clicked on arrow and enter pressed", async () => {

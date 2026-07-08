@@ -97,6 +97,17 @@ export type ExcalidrawEllipseElement = _ExcalidrawElementBase & {
   type: "ellipse";
 };
 
+export type ExcalidrawStarElement = _ExcalidrawElementBase & {
+  type: "star";
+  pointCount?: number;
+  pointSize?: number;
+};
+
+export type ExcalidrawPolygonElement = _ExcalidrawElementBase & {
+  type: "polygon";
+  sides?: number;
+};
+
 export type ExcalidrawEmbeddableElement = _ExcalidrawElementBase &
   Readonly<{
     type: "embeddable";
@@ -181,7 +192,9 @@ export type ExcalidrawGenericElement =
   | ExcalidrawSelectionElement
   | ExcalidrawRectangleElement
   | ExcalidrawDiamondElement
-  | ExcalidrawEllipseElement;
+  | ExcalidrawEllipseElement
+  | ExcalidrawStarElement
+  | ExcalidrawPolygonElement;
 
 export type ExcalidrawFlowchartNodeElement =
   | ExcalidrawRectangleElement
@@ -260,6 +273,8 @@ export type ExcalidrawBindableElement =
   | ExcalidrawRectangleElement
   | ExcalidrawDiamondElement
   | ExcalidrawEllipseElement
+  | ExcalidrawSmartShapeElement
+  | (ExcalidrawLineElement & { polygon: true })
   | ExcalidrawTextElement
   | ExcalidrawImageElement
   | ExcalidrawIframeElement
@@ -271,7 +286,11 @@ export type ExcalidrawTextContainer =
   | ExcalidrawRectangleElement
   | ExcalidrawDiamondElement
   | ExcalidrawEllipseElement
-  | ExcalidrawArrowElement;
+  | ExcalidrawStarElement
+  | ExcalidrawPolygonElement
+  | ExcalidrawLineElement
+  | ExcalidrawArrowElement
+  | ExcalidrawPathArrowElement;
 
 export type ExcalidrawTextElementWithContainer = {
   containerId: ExcalidrawTextContainer["id"];
@@ -330,9 +349,8 @@ export type Arrowhead =
 
 export type AnyArrowhead = Arrowhead | ArrowheadLegacy;
 
-export type ExcalidrawLinearElement = _ExcalidrawElementBase &
+type ExcalidrawLinearElementBase = _ExcalidrawElementBase &
   Readonly<{
-    type: "line" | "arrow";
     points: readonly LocalPoint[];
     startBinding: FixedPointBinding | null;
     endBinding: FixedPointBinding | null;
@@ -340,11 +358,34 @@ export type ExcalidrawLinearElement = _ExcalidrawElementBase &
     endArrowhead: Arrowhead | null;
   }>;
 
-export type ExcalidrawLineElement = ExcalidrawLinearElement &
+export type ExcalidrawLineElement = ExcalidrawLinearElementBase &
   Readonly<{
     type: "line";
     polygon: boolean;
+    pointRoundness?: readonly boolean[];
   }>;
+
+export type ExcalidrawPathArrowElement = ExcalidrawLinearElementBase &
+  Readonly<{
+    type: "pathArrow";
+    /** Legacy shared arrowhead length ratio. */
+    headSize?: number;
+    /** Legacy shared absolute arrowhead width. */
+    headWidth?: number;
+    startHeadLength?: number;
+    endHeadLength?: number;
+    startHeadWidth?: number;
+    endHeadWidth?: number;
+    pathBodyWidth?: number;
+    pathArrowRadius?: number;
+    /** Legacy body width ratio. */
+    bodyWidth?: number;
+  }>;
+
+export type ExcalidrawSmartShapeElement =
+  | ExcalidrawPathArrowElement
+  | ExcalidrawStarElement
+  | ExcalidrawPolygonElement;
 
 export type FixedSegment = {
   start: LocalPoint;
@@ -352,11 +393,16 @@ export type FixedSegment = {
   index: Index;
 };
 
-export type ExcalidrawArrowElement = ExcalidrawLinearElement &
+export type ExcalidrawArrowElement = ExcalidrawLinearElementBase &
   Readonly<{
     type: "arrow";
     elbowed: boolean;
   }>;
+
+export type ExcalidrawLinearElement =
+  | ExcalidrawLineElement
+  | ExcalidrawArrowElement
+  | ExcalidrawPathArrowElement;
 
 export type ExcalidrawElbowArrowElement = Merge<
   ExcalidrawArrowElement,
@@ -451,6 +497,7 @@ export type NonDeletedElementsMapOrArray =
 
 export type ExcalidrawLinearElementSubType =
   | "line"
+  | "pathArrow"
   | "sharpArrow"
   | "curvedArrow"
   | "elbowArrow";

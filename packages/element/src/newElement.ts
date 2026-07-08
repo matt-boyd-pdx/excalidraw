@@ -20,13 +20,17 @@ import type { MarkOptional, Merge } from "@excalidraw/common/utility-types";
 import {
   getElementAbsoluteCoords,
   getResizedElementAbsoluteCoords,
+  normalizePathArrowBodyWidth,
+  normalizePathArrowHeadSize,
+  normalizePathArrowRadius,
+  normalizePolygonSides,
+  normalizeStarPoints,
+  normalizeStarPointSize,
 } from "./bounds";
 import { newElementWith } from "./mutateElement";
 import { getBoundTextMaxWidth } from "./textElement";
 import { normalizeText, measureText } from "./textMeasurements";
 import { wrapText } from "./textWrapping";
-
-import { isLineElement } from "./typeChecks";
 
 import type {
   ExcalidrawElement,
@@ -49,6 +53,9 @@ import type {
   ExcalidrawArrowElement,
   ExcalidrawElbowArrowElement,
   ExcalidrawLineElement,
+  ExcalidrawPolygonElement,
+  ExcalidrawStarElement,
+  ExcalidrawPathArrowElement,
 } from "./types";
 
 export type ElementConstructorOpts = MarkOptional<
@@ -162,9 +169,29 @@ const _newElementBase = <T extends ExcalidrawElement>(
 export const newElement = (
   opts: {
     type: ExcalidrawGenericElement["type"];
-  } & ElementConstructorOpts,
-): NonDeleted<ExcalidrawGenericElement> =>
-  _newElementBase<ExcalidrawGenericElement>(opts.type, opts);
+  } & ElementConstructorOpts &
+    Partial<Pick<ExcalidrawStarElement, "pointCount" | "pointSize">> &
+    Partial<Pick<ExcalidrawPolygonElement, "sides">>,
+): NonDeleted<ExcalidrawGenericElement> => {
+  const element = _newElementBase<ExcalidrawGenericElement>(opts.type, opts);
+
+  if (opts.type === "star") {
+    return {
+      ...element,
+      pointCount: normalizeStarPoints(opts.pointCount),
+      pointSize: normalizeStarPointSize(opts.pointSize),
+    } as NonDeleted<ExcalidrawGenericElement>;
+  }
+
+  if (opts.type === "polygon") {
+    return {
+      ...element,
+      sides: normalizePolygonSides(opts.sides),
+    } as NonDeleted<ExcalidrawGenericElement>;
+  }
+
+  return element as NonDeleted<ExcalidrawGenericElement>;
+};
 
 export const newEmbeddableElement = (
   opts: {
@@ -469,6 +496,18 @@ export const newLinearElement = (
     type: ExcalidrawLinearElement["type"];
     points?: ExcalidrawLinearElement["points"];
     polygon?: ExcalidrawLineElement["polygon"];
+    pointRoundness?: ExcalidrawLineElement["pointRoundness"];
+    headSize?: ExcalidrawPathArrowElement["headSize"];
+    headWidth?: ExcalidrawPathArrowElement["headWidth"];
+    startHeadLength?: ExcalidrawPathArrowElement["startHeadLength"];
+    endHeadLength?: ExcalidrawPathArrowElement["endHeadLength"];
+    startHeadWidth?: ExcalidrawPathArrowElement["startHeadWidth"];
+    endHeadWidth?: ExcalidrawPathArrowElement["endHeadWidth"];
+    pathBodyWidth?: ExcalidrawPathArrowElement["pathBodyWidth"];
+    pathArrowRadius?: ExcalidrawPathArrowElement["pathArrowRadius"];
+    bodyWidth?: ExcalidrawPathArrowElement["bodyWidth"];
+    startArrowhead?: Arrowhead | null;
+    endArrowhead?: Arrowhead | null;
   } & ElementConstructorOpts,
 ): NonDeleted<ExcalidrawLinearElement> => {
   const element = {
@@ -481,16 +520,40 @@ export const newLinearElement = (
     endArrowhead: null,
   };
 
-  if (isLineElement(element)) {
+  if (opts.type === "line") {
     const lineElement: NonDeleted<ExcalidrawLineElement> = {
       ...element,
+      type: "line",
       polygon: opts.polygon ?? false,
+      ...(opts.pointRoundness ? { pointRoundness: opts.pointRoundness } : {}),
     };
 
     return lineElement;
   }
 
-  return element;
+  if (opts.type === "pathArrow") {
+    return {
+      ...element,
+      type: "pathArrow",
+      headSize: normalizePathArrowHeadSize(opts.headSize),
+      headWidth:
+        typeof opts.headWidth === "number" && Number.isFinite(opts.headWidth)
+          ? Math.max(1, opts.headWidth)
+          : undefined,
+      startHeadLength: opts.startHeadLength,
+      endHeadLength: opts.endHeadLength,
+      startHeadWidth: opts.startHeadWidth,
+      endHeadWidth: opts.endHeadWidth,
+      pathBodyWidth: opts.pathBodyWidth,
+      pathArrowRadius: normalizePathArrowRadius(opts.pathArrowRadius),
+      bodyWidth: normalizePathArrowBodyWidth(opts.bodyWidth),
+      startArrowhead: opts.startArrowhead ?? null,
+      endArrowhead:
+        opts.endArrowhead === undefined ? "arrow" : opts.endArrowhead,
+    } as NonDeleted<ExcalidrawPathArrowElement>;
+  }
+
+  return { ...element, type: "arrow" } as NonDeleted<ExcalidrawArrowElement>;
 };
 
 export const newArrowElement = <T extends boolean>(

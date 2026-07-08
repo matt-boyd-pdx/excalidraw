@@ -10,7 +10,12 @@ import {
   invariant,
 } from "@excalidraw/common";
 
-import { pointFrom, pointRotateRads, type Radians } from "@excalidraw/math";
+import {
+  pointFrom,
+  pointRotateRads,
+  type GlobalPoint,
+  type Radians,
+} from "@excalidraw/math";
 
 import type { AppState } from "@excalidraw/excalidraw/types";
 
@@ -25,8 +30,9 @@ import { LinearElementEditor } from "./linearElementEditor";
 import { measureText } from "./textMeasurements";
 import { wrapText } from "./textWrapping";
 import {
+  isArrowLikeTextContainer,
   isBoundToContainer,
-  isArrowElement,
+  isLineElement,
   isTextElement,
 } from "./typeChecks";
 
@@ -45,6 +51,34 @@ import type {
   NonDeleted,
 } from "./types";
 
+export const getPolygonTextMoveHandle = (
+  textElement: ExcalidrawTextElement,
+  zoom: number,
+) => {
+  const center = pointFrom<GlobalPoint>(
+    textElement.x + textElement.width / 2,
+    textElement.y + textElement.height / 2,
+  );
+  const anchor = pointRotateRads(
+    pointFrom<GlobalPoint>(
+      textElement.x + textElement.width / 2,
+      textElement.y,
+    ),
+    center,
+    textElement.angle,
+  );
+  const handle = pointRotateRads(
+    pointFrom<GlobalPoint>(
+      textElement.x + textElement.width / 2,
+      textElement.y - 14 / zoom,
+    ),
+    center,
+    textElement.angle,
+  );
+
+  return { anchor, handle };
+};
+
 export const redrawTextBoundingBox = (
   textElement: ExcalidrawTextElement,
   container: ExcalidrawElement | null,
@@ -56,7 +90,10 @@ export const redrawTextBoundingBox = (
 
   if (!isProdEnv()) {
     invariant(
-      !container || !isArrowElement(container) || textElement.angle === 0,
+      !container ||
+        !isArrowLikeTextContainer(container) ||
+        container.type === "pathArrow" ||
+        textElement.angle === 0,
       "text element angle must be 0 if bound to arrow container",
     );
   }
@@ -68,8 +105,10 @@ export const redrawTextBoundingBox = (
     width: textElement.width,
     height: textElement.height,
     angle: (container
-      ? isArrowElement(container)
-        ? 0
+      ? isArrowLikeTextContainer(container)
+        ? container.type === "pathArrow"
+          ? container.angle
+          : 0
         : container.angle
       : textElement.angle) as Radians,
   };
@@ -106,7 +145,11 @@ export const redrawTextBoundingBox = (
     );
     const maxContainerWidth = getBoundTextMaxWidth(container, textElement);
 
-    if (!isArrowElement(container) && metrics.height > maxContainerHeight) {
+    if (
+      !isArrowLikeTextContainer(container) &&
+      !isLineElement(container) &&
+      metrics.height > maxContainerHeight
+    ) {
       const nextHeight = computeContainerDimensionForBoundText(
         metrics.height,
         container.type,
@@ -115,7 +158,7 @@ export const redrawTextBoundingBox = (
       updateOriginalContainerCache(container.id, nextHeight);
     }
 
-    if (metrics.width > maxContainerWidth) {
+    if (!isLineElement(container) && metrics.width > maxContainerWidth) {
       const nextWidth = computeContainerDimensionForBoundText(
         metrics.width,
         container.type,
@@ -128,14 +171,21 @@ export const redrawTextBoundingBox = (
       ...boundTextUpdates,
     } as ExcalidrawTextElementWithContainer;
 
-    const { x, y } = computeBoundTextPosition(
-      container,
-      updatedTextElement,
-      elementsMap,
-    );
+    if (isLineElement(container) && container.polygon) {
+      boundTextUpdates.x =
+        textElement.x + (textElement.width - boundTextUpdates.width) / 2;
+      boundTextUpdates.y =
+        textElement.y + (textElement.height - boundTextUpdates.height) / 2;
+    } else {
+      const { x, y } = computeBoundTextPosition(
+        container,
+        updatedTextElement,
+        elementsMap,
+      );
 
-    boundTextUpdates.x = x;
-    boundTextUpdates.y = y;
+      boundTextUpdates.x = x;
+      boundTextUpdates.y = y;
+    }
   }
 
   scene.mutateElement(textElement, boundTextUpdates);
@@ -147,6 +197,9 @@ export const handleBindTextResize = (
   transformHandleType: MaybeTransformHandleType,
   shouldMaintainAspectRatio = false,
 ) => {
+  if (isLineElement(container) && container.polygon) {
+    return;
+  }
   const elementsMap = scene.getNonDeletedElementsMap();
   const boundTextElementId = getBoundTextElementId(container);
   if (!boundTextElementId) {
@@ -185,7 +238,7 @@ export const handleBindTextResize = (
       nextWidth = metrics.width;
     }
     // increase height in case text element height exceeds
-    if (nextHeight > maxHeight) {
+    if (!isLineElement(container) && nextHeight > maxHeight) {
       containerHeight = computeContainerDimensionForBoundText(
         nextHeight,
         container.type,
@@ -194,7 +247,7 @@ export const handleBindTextResize = (
       const diff = containerHeight - container.height;
       // fix the y coord when resizing from ne/nw/n
       const updatedY =
-        !isArrowElement(container) &&
+        !isArrowLikeTextContainer(container) &&
         (transformHandleType === "ne" ||
           transformHandleType === "nw" ||
           transformHandleType === "n")
@@ -212,7 +265,7 @@ export const handleBindTextResize = (
       height: nextHeight,
     });
 
-    if (!isArrowElement(container)) {
+    if (!isArrowLikeTextContainer(container)) {
       scene.mutateElement(
         textElement,
         computeBoundTextPosition(container, textElement, elementsMap),
@@ -226,7 +279,7 @@ export const computeBoundTextPosition = (
   boundTextElement: ExcalidrawTextElementWithContainer,
   elementsMap: ElementsMap,
 ) => {
-  if (isArrowElement(container)) {
+  if (isArrowLikeTextContainer(container)) {
     return LinearElementEditor.getBoundTextElementPosition(
       container,
       boundTextElement,
@@ -331,7 +384,17 @@ export const getContainerCenter = (
   appState: AppState,
   elementsMap: ElementsMap,
 ) => {
-  if (!isArrowElement(container)) {
+  if (isLineElement(container) && container.polygon) {
+    const minX = Math.min(...container.points.map((point) => point[0]));
+    const minY = Math.min(...container.points.map((point) => point[1]));
+    const maxX = Math.max(...container.points.map((point) => point[0]));
+    const maxY = Math.max(...container.points.map((point) => point[1]));
+    return {
+      x: container.x + (minX + maxX) / 2,
+      y: container.y + (minY + maxY) / 2,
+    };
+  }
+  if (!isArrowLikeTextContainer(container)) {
     return {
       x: container.x + container.width / 2,
       y: container.y + container.height / 2,
@@ -370,7 +433,20 @@ export const getContainerCoords = (container: ExcalidrawElement) => {
   let offsetX = BOUND_TEXT_PADDING;
   let offsetY = BOUND_TEXT_PADDING;
 
-  if (container.type === "ellipse") {
+  if (isLineElement(container) && container.polygon) {
+    const minX = Math.min(...container.points.map((point) => point[0]));
+    const minY = Math.min(...container.points.map((point) => point[1]));
+    return {
+      x: container.x + minX + offsetX,
+      y: container.y + minY + offsetY,
+    };
+  }
+
+  if (
+    container.type === "ellipse" ||
+    container.type === "star" ||
+    container.type === "polygon"
+  ) {
     // The derivation of coordinates is explained in https://github.com/excalidraw/excalidraw/pull/6172
     offsetX += (container.width / 2) * (1 - Math.sqrt(2) / 2);
     offsetY += (container.height / 2) * (1 - Math.sqrt(2) / 2);
@@ -390,7 +466,7 @@ export const getTextElementAngle = (
   textElement: ExcalidrawTextElement,
   container: ExcalidrawTextContainer | null,
 ) => {
-  if (isArrowElement(container)) {
+  if (isArrowLikeTextContainer(container) && container?.type !== "pathArrow") {
     return 0;
   }
   if (!container) {
@@ -404,7 +480,7 @@ export const getBoundTextElementPosition = (
   boundTextElement: ExcalidrawTextElementWithContainer,
   elementsMap: ElementsMap,
 ) => {
-  if (isArrowElement(container)) {
+  if (isArrowLikeTextContainer(container)) {
     return LinearElementEditor.getBoundTextElementPosition(
       container,
       boundTextElement,
@@ -420,7 +496,7 @@ export const shouldAllowVerticalAlign = (
   return selectedElements.some((element) => {
     if (isBoundToContainer(element)) {
       const container = getContainerElement(element, elementsMap);
-      if (isArrowElement(container)) {
+      if (isArrowLikeTextContainer(container)) {
         return false;
       }
       return true;
@@ -436,7 +512,7 @@ export const suppportsHorizontalAlign = (
   return selectedElements.some((element) => {
     if (isBoundToContainer(element)) {
       const container = getContainerElement(element, elementsMap);
-      if (isArrowElement(container)) {
+      if (isArrowLikeTextContainer(container)) {
         return false;
       }
       return true;
@@ -450,13 +526,19 @@ const VALID_CONTAINER_TYPES = new Set([
   "rectangle",
   "ellipse",
   "diamond",
+  "star",
+  "polygon",
   "arrow",
+  "pathArrow",
+  "line",
 ]);
 
 export const isValidTextContainer = (element: {
   type: ExcalidrawElementType;
+  polygon?: boolean;
 }): element is ExcalidrawTextContainer =>
-  VALID_CONTAINER_TYPES.has(element.type);
+  VALID_CONTAINER_TYPES.has(element.type) &&
+  (element.type !== "line" || element.polygon === true);
 
 export const computeContainerDimensionForBoundText = (
   dimension: number,
@@ -465,10 +547,14 @@ export const computeContainerDimensionForBoundText = (
   dimension = Math.ceil(dimension);
   const padding = BOUND_TEXT_PADDING * 2;
 
-  if (containerType === "ellipse") {
+  if (
+    containerType === "ellipse" ||
+    containerType === "star" ||
+    containerType === "polygon"
+  ) {
     return Math.round(((dimension + padding) / Math.sqrt(2)) * 2);
   }
-  if (containerType === "arrow") {
+  if (containerType === "arrow" || containerType === "pathArrow") {
     return dimension + padding * 8;
   }
   if (containerType === "diamond") {
@@ -482,13 +568,17 @@ export const getBoundTextMaxWidth = (
   boundTextElement: ExcalidrawTextElement | null,
 ) => {
   const { width } = container;
-  if (isArrowElement(container)) {
+  if (isArrowLikeTextContainer(container)) {
     const minWidth =
       (boundTextElement?.fontSize ?? DEFAULT_FONT_SIZE) *
       ARROW_LABEL_FONT_SIZE_TO_MIN_WIDTH_RATIO;
     return Math.max(ARROW_LABEL_WIDTH_FRACTION * width, minWidth);
   }
-  if (container.type === "ellipse") {
+  if (
+    container.type === "ellipse" ||
+    container.type === "star" ||
+    container.type === "polygon"
+  ) {
     // The width of the largest rectangle inscribed inside an ellipse is
     // Math.round((ellipse.width / 2) * Math.sqrt(2)) which is derived from
     // equation of an ellipse -https://github.com/excalidraw/excalidraw/pull/6172
@@ -507,14 +597,18 @@ export const getBoundTextMaxHeight = (
   boundTextElement: ExcalidrawTextElementWithContainer,
 ) => {
   const { height } = container;
-  if (isArrowElement(container)) {
+  if (isArrowLikeTextContainer(container)) {
     const containerHeight = height - BOUND_TEXT_PADDING * 8 * 2;
     if (containerHeight <= 0) {
       return boundTextElement.height;
     }
     return height;
   }
-  if (container.type === "ellipse") {
+  if (
+    container.type === "ellipse" ||
+    container.type === "star" ||
+    container.type === "polygon"
+  ) {
     // The height of the largest rectangle inscribed inside an ellipse is
     // Math.round((ellipse.height / 2) * Math.sqrt(2)) which is derived from
     // equation of an ellipse - https://github.com/excalidraw/excalidraw/pull/6172

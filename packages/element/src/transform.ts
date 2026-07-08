@@ -45,6 +45,7 @@ import { Scene } from "./Scene";
 import type {
   ExcalidrawArrowElement,
   ExcalidrawBindableElement,
+  ExcalidrawSmartShapeElement,
   ExcalidrawElement,
   ExcalidrawFrameElement,
   ExcalidrawFreeDrawElement,
@@ -164,7 +165,10 @@ export type ValidLinearElement = {
 
 export type ValidContainer =
   | {
-      type: Exclude<ExcalidrawGenericElement["type"], "selection">;
+      type: Exclude<
+        ExcalidrawGenericElement["type"],
+        "selection" | ExcalidrawSmartShapeElement["type"]
+      >;
       id?: ExcalidrawGenericElement["id"];
       label?: {
         text: string;
@@ -175,13 +179,22 @@ export type ValidContainer =
       } & MarkOptional<ElementConstructorOpts, "x" | "y">;
     } & ElementConstructorOpts;
 
+export type ValidSmartShape = {
+  [T in Exclude<ExcalidrawSmartShapeElement["type"], "pathArrow">]: {
+    type: T;
+    id?: ExcalidrawGenericElement["id"];
+  } & ElementConstructorOpts &
+    Partial<Extract<ExcalidrawSmartShapeElement, { type: T }>>;
+}[Exclude<ExcalidrawSmartShapeElement["type"], "pathArrow">];
+
 export type ExcalidrawElementSkeleton =
   | Extract<
       Exclude<ExcalidrawElement, ExcalidrawSelectionElement>,
       ExcalidrawIframeLikeElement | ExcalidrawFreeDrawElement
     >
+  | ValidSmartShape
   | ({
-      type: Extract<ExcalidrawLinearElement["type"], "line">;
+      type: Extract<ExcalidrawLinearElement["type"], "line" | "pathArrow">;
       x: number;
       y: number;
     } & Partial<ExcalidrawLinearElement>)
@@ -552,7 +565,18 @@ export const convertToExcalidrawElements = (
 
         break;
       }
-      case "line": {
+      case "star":
+      case "polygon": {
+        excalidrawElement = newElement({
+          width: element?.width || DEFAULT_DIMENSION,
+          height: element?.height || DEFAULT_DIMENSION,
+          ...element,
+        });
+
+        break;
+      }
+      case "line":
+      case "pathArrow": {
         const width = element.width || DEFAULT_LINEAR_ELEMENT_PROPS.width;
         const height = element.height || DEFAULT_LINEAR_ELEMENT_PROPS.height;
         excalidrawElement = newLinearElement({

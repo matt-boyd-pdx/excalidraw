@@ -32,6 +32,7 @@ import { ShapeCache } from "./shape";
 import { LinearElementEditor } from "./linearElementEditor";
 import { getBoundTextElement, getContainerElement } from "./textElement";
 import {
+  isArrowLikeTextContainer,
   isArrowElement,
   isBoundToContainer,
   isFrameLikeElement,
@@ -40,6 +41,7 @@ import {
   isLineElement,
   isTextElement,
   isExcalidrawElement,
+  isSmartShapeElement,
 } from "./typeChecks";
 import { getElementShape } from "./shape";
 import {
@@ -61,6 +63,7 @@ import type {
   ExcalidrawLinearElement,
   ExcalidrawRectanguloidElement,
   ExcalidrawTextElementWithContainer,
+  ExcalidrawSmartShapeElement,
   NonDeleted,
   NonDeletedExcalidrawElement,
 } from "./types";
@@ -171,6 +174,26 @@ export class ElementBounds {
         maxX + element.x,
         maxY + element.y,
       ];
+    } else if (
+      element.type === "pathArrow" ||
+      element.type === "star" ||
+      element.type === "polygon"
+    ) {
+      const center = pointFrom<GlobalPoint>(cx, cy);
+      const [minX, minY, maxX, maxY] = getBoundsFromPoints(
+        [
+          ...getSmartShapePoints(element),
+          ...(element.type === "pathArrow" ? element.points : []),
+        ].map(([x, y]) =>
+          pointRotateRads(
+            pointFrom<GlobalPoint>(element.x + x, element.y + y),
+            center,
+            element.angle,
+          ),
+        ),
+      );
+
+      bounds = [minX, minY, maxX, maxY];
     } else if (isLinearElement(element)) {
       bounds = getLinearElementRotatedBounds(element, cx, cy, elementsMap);
     } else if (element.type === "diamond") {
@@ -250,6 +273,27 @@ export const getElementAbsoluteCoords = (
 ): [number, number, number, number, number, number] => {
   if (isFreeDrawElement(element)) {
     return getFreeDrawElementAbsoluteCoords(element);
+  } else if (element.type === "pathArrow") {
+    const [minX, minY, maxX, maxY] = getBoundsFromPoints([
+      ...getPathArrowPoints(element),
+      ...element.points,
+    ]);
+    let x1 = element.x + minX;
+    let y1 = element.y + minY;
+    let x2 = element.x + maxX;
+    let y2 = element.y + maxY;
+    const boundText = includeBoundText
+      ? getBoundTextElement(element, elementsMap)
+      : null;
+    if (boundText) {
+      [x1, y1, x2, y2] = LinearElementEditor.getMinMaxXYWithBoundText(
+        element,
+        elementsMap,
+        [x1, y1, x2, y2],
+        boundText,
+      );
+    }
+    return [x1, y1, x2, y2, (x1 + x2) / 2, (y1 + y2) / 2];
   } else if (isLinearElement(element)) {
     return LinearElementEditor.getElementAbsoluteCoords(
       element,
@@ -260,7 +304,7 @@ export const getElementAbsoluteCoords = (
     const container = elementsMap
       ? getContainerElement(element, elementsMap)
       : null;
-    if (isArrowElement(container)) {
+    if (isArrowLikeTextContainer(container)) {
       const { x, y } = LinearElementEditor.getBoundTextElementPosition(
         container,
         element as ExcalidrawTextElementWithContainer,
@@ -531,6 +575,574 @@ export const getDiamondPoints = (element: ExcalidrawElement) => {
   const leftY = rightY;
 
   return [topX, topY, rightX, rightY, bottomX, bottomY, leftX, leftY];
+};
+
+export const DEFAULT_PATH_ARROW_HEAD_SIZE = 0.35;
+export const DEFAULT_PATH_ARROW_BODY_WIDTH = 0.5;
+export const MIN_PATH_ARROW_HEAD_SIZE = 0.15;
+export const MAX_PATH_ARROW_HEAD_SIZE = 0.8;
+export const MIN_PATH_ARROW_BODY_WIDTH = 0.2;
+export const MAX_PATH_ARROW_BODY_WIDTH = 0.9;
+export const DEFAULT_PATH_ARROW_RADIUS = 0.25;
+export const MIN_PATH_ARROW_RADIUS = 0;
+export const MAX_PATH_ARROW_RADIUS = 0.45;
+export const DEFAULT_STAR_POINTS = 5;
+export const DEFAULT_STAR_POINT_SIZE = 0.55;
+export const MIN_STAR_POINTS = 3;
+export const MAX_STAR_POINTS = 20;
+export const MIN_STAR_POINT_SIZE = 0.1;
+export const MAX_STAR_POINT_SIZE = 0.9;
+export const DEFAULT_POLYGON_SIDES = 6;
+export const MIN_POLYGON_SIDES = 3;
+export const MAX_POLYGON_SIDES = 20;
+
+const normalizeSmartShapeRatio = (
+  value: unknown,
+  defaultValue: number,
+  min: number,
+  max: number,
+) => {
+  return typeof value === "number" && Number.isFinite(value)
+    ? Math.min(max, Math.max(min, value))
+    : defaultValue;
+};
+
+export const normalizePathArrowHeadSize = (value: unknown) =>
+  normalizeSmartShapeRatio(
+    value,
+    DEFAULT_PATH_ARROW_HEAD_SIZE,
+    MIN_PATH_ARROW_HEAD_SIZE,
+    MAX_PATH_ARROW_HEAD_SIZE,
+  );
+
+export const normalizePathArrowBodyWidth = (value: unknown) =>
+  normalizeSmartShapeRatio(
+    value,
+    DEFAULT_PATH_ARROW_BODY_WIDTH,
+    MIN_PATH_ARROW_BODY_WIDTH,
+    MAX_PATH_ARROW_BODY_WIDTH,
+  );
+
+export const normalizePathArrowRadius = (value: unknown) =>
+  normalizeSmartShapeRatio(
+    value,
+    DEFAULT_PATH_ARROW_RADIUS,
+    MIN_PATH_ARROW_RADIUS,
+    MAX_PATH_ARROW_RADIUS,
+  );
+
+const normalizeInteger = (
+  value: unknown,
+  defaultValue: number,
+  min: number,
+  max: number,
+) =>
+  typeof value === "number" && Number.isFinite(value)
+    ? Math.round(Math.min(max, Math.max(min, value)))
+    : defaultValue;
+
+export const normalizeStarPoints = (value: unknown) =>
+  normalizeInteger(
+    value,
+    DEFAULT_STAR_POINTS,
+    MIN_STAR_POINTS,
+    MAX_STAR_POINTS,
+  );
+
+export const normalizeStarPointSize = (value: unknown) =>
+  normalizeSmartShapeRatio(
+    value,
+    DEFAULT_STAR_POINT_SIZE,
+    MIN_STAR_POINT_SIZE,
+    MAX_STAR_POINT_SIZE,
+  );
+
+export const normalizePolygonSides = (value: unknown) =>
+  normalizeInteger(
+    value,
+    DEFAULT_POLYGON_SIDES,
+    MIN_POLYGON_SIDES,
+    MAX_POLYGON_SIDES,
+  );
+
+const normalizeVector = (x: number, y: number) => {
+  const length = Math.hypot(x, y);
+  return length > 0 ? [x / length, y / length] : [0, 0];
+};
+
+const getRoundedPathArrowCenterline = (
+  points: readonly LocalPoint[],
+  cornerInset: number,
+) => {
+  if (points.length < 3 || cornerInset === 0) {
+    return [...points];
+  }
+
+  const rounded: LocalPoint[] = [points[0]];
+  const samplesPerCorner = 6;
+
+  for (let index = 1; index < points.length - 1; index++) {
+    const previous = points[index - 1];
+    const corner = points[index];
+    const next = points[index + 1];
+    const entry = pointFrom<LocalPoint>(
+      corner[0] + (previous[0] - corner[0]) * cornerInset,
+      corner[1] + (previous[1] - corner[1]) * cornerInset,
+    );
+    const exit = pointFrom<LocalPoint>(
+      corner[0] + (next[0] - corner[0]) * cornerInset,
+      corner[1] + (next[1] - corner[1]) * cornerInset,
+    );
+
+    rounded.push(entry);
+    for (let sample = 1; sample <= samplesPerCorner; sample++) {
+      const t = sample / samplesPerCorner;
+      const oneMinusT = 1 - t;
+      rounded.push(
+        pointFrom<LocalPoint>(
+          oneMinusT * oneMinusT * entry[0] +
+            2 * oneMinusT * t * corner[0] +
+            t * t * exit[0],
+          oneMinusT * oneMinusT * entry[1] +
+            2 * oneMinusT * t * corner[1] +
+            t * t * exit[1],
+        ),
+      );
+    }
+  }
+
+  rounded.push(points[points.length - 1]);
+  return rounded;
+};
+
+export const getPathArrowPoints = (
+  element: Extract<ExcalidrawSmartShapeElement, { type: "pathArrow" }>,
+) => {
+  const sanitizedCenterline = element.points.filter(
+    (point, index, points) =>
+      index === 0 ||
+      point[0] !== points[index - 1][0] ||
+      point[1] !== points[index - 1][1],
+  );
+  const centerline = getRoundedPathArrowCenterline(
+    sanitizedCenterline,
+    normalizePathArrowRadius(element.pathArrowRadius),
+  );
+
+  if (centerline.length < 2) {
+    return [
+      pointFrom<LocalPoint>(0, -1),
+      pointFrom<LocalPoint>(2, 0),
+      pointFrom<LocalPoint>(0, 1),
+    ];
+  }
+
+  const segmentLengths = centerline
+    .slice(1)
+    .map((point, index) =>
+      Math.hypot(
+        point[0] - centerline[index][0],
+        point[1] - centerline[index][1],
+      ),
+    );
+  const pathLength = segmentLengths.reduce((sum, length) => sum + length, 0);
+
+  if (pathLength === 0) {
+    return [
+      pointFrom<LocalPoint>(0, -1),
+      pointFrom<LocalPoint>(2, 0),
+      pointFrom<LocalPoint>(0, 1),
+    ];
+  }
+
+  const bodyRatio = normalizePathArrowBodyWidth(element.bodyWidth);
+  const headRatio = normalizePathArrowHeadSize(element.headSize);
+  const baseThickness = 16;
+  const legacyBodyThickness =
+    baseThickness * (bodyRatio / DEFAULT_PATH_ARROW_BODY_WIDTH);
+  const bodyThickness =
+    typeof element.pathBodyWidth === "number" &&
+    Number.isFinite(element.pathBodyWidth)
+      ? Math.max(0.1, element.pathBodyWidth)
+      : legacyBodyThickness;
+  const halfBody = bodyThickness / 2;
+  const legacyHeadLength = legacyBodyThickness * (1.5 + headRatio * 3);
+  const hasStartHead = element.startArrowhead !== null;
+  const hasEndHead = element.endArrowhead !== null;
+  let startHeadLength = hasStartHead
+    ? typeof element.startHeadLength === "number" &&
+      Number.isFinite(element.startHeadLength)
+      ? Math.max(0, element.startHeadLength)
+      : legacyHeadLength
+    : 0;
+  let endHeadLength = hasEndHead
+    ? typeof element.endHeadLength === "number" &&
+      Number.isFinite(element.endHeadLength)
+      ? Math.max(0, element.endHeadLength)
+      : legacyHeadLength
+    : 0;
+  const requestedHeadLength = startHeadLength + endHeadLength;
+  const availableHeadLength = Math.max(0, pathLength - 0.1);
+  if (requestedHeadLength > availableHeadLength) {
+    const scale = availableHeadLength / requestedHeadLength;
+    startHeadLength *= scale;
+    endHeadLength *= scale;
+  }
+
+  const pointAtDistance = (distance: number) => {
+    let traversed = 0;
+    for (let index = 0; index < segmentLengths.length; index++) {
+      const segmentLength = segmentLengths[index];
+      if (traversed + segmentLength >= distance) {
+        const ratio =
+          segmentLength === 0 ? 0 : (distance - traversed) / segmentLength;
+        return pointFrom<LocalPoint>(
+          centerline[index][0] +
+            (centerline[index + 1][0] - centerline[index][0]) * ratio,
+          centerline[index][1] +
+            (centerline[index + 1][1] - centerline[index][1]) * ratio,
+        );
+      }
+      traversed += segmentLength;
+    }
+    return centerline[centerline.length - 1];
+  };
+
+  const bodyStartDistance = startHeadLength;
+  const bodyEndDistance = pathLength - endHeadLength;
+  const bodyPoints: LocalPoint[] = [pointAtDistance(bodyStartDistance)];
+  let traversed = 0;
+  for (let index = 1; index < centerline.length - 1; index++) {
+    traversed += segmentLengths[index - 1];
+    if (traversed > bodyStartDistance && traversed < bodyEndDistance) {
+      bodyPoints.push(centerline[index]);
+    }
+  }
+  bodyPoints.push(pointAtDistance(bodyEndDistance));
+
+  const offsetPoint = (index: number, side: 1 | -1) => {
+    const point = bodyPoints[index];
+    const previous = bodyPoints[Math.max(0, index - 1)];
+    const next = bodyPoints[Math.min(bodyPoints.length - 1, index + 1)];
+    const previousVector =
+      index === 0
+        ? [next[0] - point[0], next[1] - point[1]]
+        : [point[0] - previous[0], point[1] - previous[1]];
+    const nextVector =
+      index === bodyPoints.length - 1
+        ? [point[0] - previous[0], point[1] - previous[1]]
+        : [next[0] - point[0], next[1] - point[1]];
+    const [previousTangentX, previousTangentY] = normalizeVector(
+      previousVector[0],
+      previousVector[1],
+    );
+    const [nextTangentX, nextTangentY] = normalizeVector(
+      nextVector[0],
+      nextVector[1],
+    );
+    const previousNormal = [-previousTangentY, previousTangentX];
+    const nextNormal = [-nextTangentY, nextTangentX];
+    let [normalX, normalY] = normalizeVector(
+      previousNormal[0] + nextNormal[0],
+      previousNormal[1] + nextNormal[1],
+    );
+    if (normalX === 0 && normalY === 0) {
+      [normalX, normalY] = nextNormal;
+    }
+    const denominator = Math.max(
+      0.4,
+      Math.abs(normalX * nextNormal[0] + normalY * nextNormal[1]),
+    );
+    const offset = Math.min(halfBody / denominator, halfBody * 2.5) * side;
+    return pointFrom<LocalPoint>(
+      point[0] + normalX * offset,
+      point[1] + normalY * offset,
+    );
+  };
+
+  const left = bodyPoints.map((_, index) => offsetPoint(index, 1));
+  const right = bodyPoints.map((_, index) => offsetPoint(index, -1));
+  const endHeadBase = bodyPoints[bodyPoints.length - 1];
+  const endTip = centerline[centerline.length - 1];
+  const [tipTangentX, tipTangentY] = normalizeVector(
+    endTip[0] - endHeadBase[0],
+    endTip[1] - endHeadBase[1],
+  );
+  const legacyHeadWidth =
+    typeof element.headWidth === "number" && Number.isFinite(element.headWidth)
+      ? element.headWidth
+      : legacyBodyThickness * (1.8 + headRatio * 3);
+  const endHeadHalfWidth = Math.max(
+    bodyThickness / 2,
+    (typeof element.endHeadWidth === "number" &&
+    Number.isFinite(element.endHeadWidth)
+      ? Math.max(0.1, element.endHeadWidth)
+      : legacyHeadWidth) / 2,
+  );
+  const startHeadHalfWidth = Math.max(
+    bodyThickness / 2,
+    (typeof element.startHeadWidth === "number" &&
+    Number.isFinite(element.startHeadWidth)
+      ? Math.max(0.1, element.startHeadWidth)
+      : legacyHeadWidth) / 2,
+  );
+  const headNormalX = -tipTangentY;
+  const headNormalY = tipTangentX;
+  const startHeadBase = bodyPoints[0];
+  const startTip = centerline[0];
+  const [startTangentX, startTangentY] = normalizeVector(
+    startHeadBase[0] - startTip[0],
+    startHeadBase[1] - startTip[1],
+  );
+  const startNormalX = -startTangentY;
+  const startNormalY = startTangentX;
+
+  return [
+    ...(hasStartHead
+      ? [
+          startTip,
+          pointFrom<LocalPoint>(
+            startHeadBase[0] + startNormalX * startHeadHalfWidth,
+            startHeadBase[1] + startNormalY * startHeadHalfWidth,
+          ),
+        ]
+      : []),
+    ...left,
+    ...(hasEndHead
+      ? [
+          pointFrom<LocalPoint>(
+            endHeadBase[0] + headNormalX * endHeadHalfWidth,
+            endHeadBase[1] + headNormalY * endHeadHalfWidth,
+          ),
+          endTip,
+          pointFrom<LocalPoint>(
+            endHeadBase[0] - headNormalX * endHeadHalfWidth,
+            endHeadBase[1] - headNormalY * endHeadHalfWidth,
+          ),
+        ]
+      : []),
+    ...right.reverse(),
+    ...(hasStartHead
+      ? [
+          pointFrom<LocalPoint>(
+            startHeadBase[0] - startNormalX * startHeadHalfWidth,
+            startHeadBase[1] - startNormalY * startHeadHalfWidth,
+          ),
+        ]
+      : []),
+  ];
+};
+
+const getRadialShapePoints = (
+  width: number,
+  height: number,
+  count: number,
+  innerScale?: number,
+) => {
+  const centerX = (width || 1) / 2;
+  const centerY = (height || 1) / 2;
+  const radii = innerScale === undefined ? 1 : innerScale;
+  const vertexCount = innerScale === undefined ? count : count * 2;
+
+  return Array.from({ length: vertexCount }, (_, index) => {
+    const angle = -Math.PI / 2 + (index * Math.PI * 2) / vertexCount;
+    const scale = innerScale !== undefined && index % 2 === 1 ? radii : 1;
+    return pointFrom<LocalPoint>(
+      centerX + Math.cos(angle) * centerX * scale,
+      centerY + Math.sin(angle) * centerY * scale,
+    );
+  });
+};
+
+export const getSmartShapePoints = (element: ExcalidrawSmartShapeElement) => {
+  switch (element.type) {
+    case "pathArrow":
+      return getPathArrowPoints(element);
+    case "star":
+      return getRadialShapePoints(
+        element.width,
+        element.height,
+        normalizeStarPoints(element.pointCount),
+        1 - normalizeStarPointSize(element.pointSize) * 0.85,
+      );
+    case "polygon":
+      return getRadialShapePoints(
+        element.width,
+        element.height,
+        normalizePolygonSides(element.sides),
+      );
+  }
+};
+
+export type SmartArrowHeadControl = {
+  end: "start" | "end";
+  tip: LocalPoint;
+  baseCenter: LocalPoint;
+  headWidth: LocalPoint;
+  bodyWidth: LocalPoint;
+  headLengthValue: number;
+  headWidthValue: number;
+  bodyWidthValue: number;
+};
+
+const getPathArrowControlMetrics = (
+  element: Extract<ExcalidrawSmartShapeElement, { type: "pathArrow" }>,
+) => {
+  const sanitized = element.points.filter(
+    (point, index, points) =>
+      index === 0 ||
+      point[0] !== points[index - 1][0] ||
+      point[1] !== points[index - 1][1],
+  );
+  const centerline = getRoundedPathArrowCenterline(
+    sanitized,
+    normalizePathArrowRadius(element.pathArrowRadius),
+  );
+  if (centerline.length < 2) {
+    return null;
+  }
+  const lengths = centerline
+    .slice(1)
+    .map((point, index) =>
+      Math.hypot(
+        point[0] - centerline[index][0],
+        point[1] - centerline[index][1],
+      ),
+    );
+  const pathLength = lengths.reduce((sum, length) => sum + length, 0);
+  if (!pathLength) {
+    return null;
+  }
+  const bodyRatio = normalizePathArrowBodyWidth(element.bodyWidth);
+  const headRatio = normalizePathArrowHeadSize(element.headSize);
+  const legacyBodyWidth = 16 * (bodyRatio / DEFAULT_PATH_ARROW_BODY_WIDTH);
+  const bodyWidth =
+    typeof element.pathBodyWidth === "number" &&
+    Number.isFinite(element.pathBodyWidth)
+      ? Math.max(0.1, element.pathBodyWidth)
+      : legacyBodyWidth;
+  const legacyHeadLength = legacyBodyWidth * (1.5 + headRatio * 3);
+  let startHeadLength =
+    element.startArrowhead !== null
+      ? typeof element.startHeadLength === "number" &&
+        Number.isFinite(element.startHeadLength)
+        ? Math.max(0, element.startHeadLength)
+        : legacyHeadLength
+      : 0;
+  let endHeadLength =
+    element.endArrowhead !== null
+      ? typeof element.endHeadLength === "number" &&
+        Number.isFinite(element.endHeadLength)
+        ? Math.max(0, element.endHeadLength)
+        : legacyHeadLength
+      : 0;
+  const requestedHeadLength = startHeadLength + endHeadLength;
+  const availableHeadLength = Math.max(0, pathLength - 0.1);
+  if (requestedHeadLength > availableHeadLength) {
+    const scale = availableHeadLength / requestedHeadLength;
+    startHeadLength *= scale;
+    endHeadLength *= scale;
+  }
+  const pointAtDistance = (distance: number) => {
+    let traversed = 0;
+    for (let index = 0; index < lengths.length; index++) {
+      const segmentLength = lengths[index];
+      if (traversed + segmentLength >= distance) {
+        const ratio = segmentLength
+          ? (distance - traversed) / segmentLength
+          : 0;
+        return pointFrom<LocalPoint>(
+          centerline[index][0] +
+            (centerline[index + 1][0] - centerline[index][0]) * ratio,
+          centerline[index][1] +
+            (centerline[index + 1][1] - centerline[index][1]) * ratio,
+        );
+      }
+      traversed += segmentLength;
+    }
+    return centerline[centerline.length - 1];
+  };
+  const legacyHeadWidth =
+    typeof element.headWidth === "number" && Number.isFinite(element.headWidth)
+      ? element.headWidth
+      : legacyBodyWidth * (1.8 + headRatio * 3);
+  const startHeadWidth = Math.max(
+    bodyWidth,
+    typeof element.startHeadWidth === "number" &&
+      Number.isFinite(element.startHeadWidth)
+      ? Math.max(0.1, element.startHeadWidth)
+      : legacyHeadWidth,
+  );
+  const endHeadWidth = Math.max(
+    bodyWidth,
+    typeof element.endHeadWidth === "number" &&
+      Number.isFinite(element.endHeadWidth)
+      ? Math.max(0.1, element.endHeadWidth)
+      : legacyHeadWidth,
+  );
+  return {
+    centerline,
+    pathLength,
+    startHeadLength,
+    endHeadLength,
+    startHeadWidth,
+    endHeadWidth,
+    bodyWidth,
+    pointAtDistance,
+  };
+};
+
+/** Local points used by the direct-manipulation handles on smart arrows. */
+export const getSmartArrowHeadControls = (
+  element: ExcalidrawSmartShapeElement,
+): SmartArrowHeadControl[] => {
+  if (element.type === "pathArrow") {
+    const metrics = getPathArrowControlMetrics(element);
+    if (!metrics) {
+      return [];
+    }
+    const makeControl = (end: "start" | "end"): SmartArrowHeadControl => {
+      const isStart = end === "start";
+      const tip = isStart
+        ? metrics.centerline[0]
+        : metrics.centerline[metrics.centerline.length - 1];
+      const headLength = isStart
+        ? metrics.startHeadLength
+        : metrics.endHeadLength;
+      const headWidth = isStart ? metrics.startHeadWidth : metrics.endHeadWidth;
+      const baseCenter = metrics.pointAtDistance(
+        isStart ? headLength : metrics.pathLength - headLength,
+      );
+      const [axisX, axisY] = normalizeVector(
+        baseCenter[0] - tip[0],
+        baseCenter[1] - tip[1],
+      );
+      const normalX = -axisY;
+      const normalY = axisX;
+      return {
+        end,
+        tip,
+        baseCenter,
+        headWidth: pointFrom<LocalPoint>(
+          baseCenter[0] + (normalX * headWidth) / 2,
+          baseCenter[1] + (normalY * headWidth) / 2,
+        ),
+        bodyWidth: pointFrom<LocalPoint>(
+          baseCenter[0] - (normalX * metrics.bodyWidth) / 2,
+          baseCenter[1] - (normalY * metrics.bodyWidth) / 2,
+        ),
+        headLengthValue: headLength,
+        headWidthValue: headWidth,
+        bodyWidthValue: metrics.bodyWidth,
+      };
+    };
+    return [
+      ...(element.startArrowhead !== null ? [makeControl("start")] : []),
+      ...(element.endArrowhead !== null ? [makeControl("end")] : []),
+    ];
+  }
+
+  return [];
 };
 
 // reference: https://eliot-jones.com/2019/12/cubic-bezier-curve-bounding-boxes
@@ -931,7 +1543,7 @@ const generateLinearElementShape = (
 };
 
 const getLinearElementRotatedBounds = (
-  element: ExcalidrawLinearElement,
+  element: Exclude<ExcalidrawLinearElement, { type: "pathArrow" }>,
   cx: number,
   cy: number,
   elementsMap: ElementsMap,
@@ -1348,7 +1960,8 @@ export const elementsOverlappingBBox = <T extends ExcalidrawElement>({
 
     // Whether the element bounds should include the bound text element bounds
     const boundTextElement =
-      isArrowElement(element) && getBoundTextElement(element, elementsMap);
+      isArrowLikeTextContainer(element) &&
+      getBoundTextElement(element, elementsMap);
     if (boundTextElement) {
       const { x, y } = LinearElementEditor.getBoundTextElementPosition(
         element,
@@ -1562,6 +2175,13 @@ export const elementCenterPoint = (
     const [x, y] = pointFrom<GlobalPoint>((x1 + x2) / 2, (y1 + y2) / 2);
 
     return pointFrom<GlobalPoint>(x + xOffset, y + yOffset);
+  }
+
+  if (isSmartShapeElement(element)) {
+    return pointFrom<GlobalPoint>(
+      element.x + element.width / 2 + xOffset,
+      element.y + element.height / 2 + yOffset,
+    );
   }
 
   const [x, y] = getCenterForBounds(getElementBounds(element, elementsMap));

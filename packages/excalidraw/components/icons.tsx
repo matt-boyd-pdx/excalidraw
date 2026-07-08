@@ -159,6 +159,23 @@ export const polygonIcon = createIcon(
   tablerIconProps,
 );
 
+export const mergePolygonsIcon = createIcon(
+  <g strokeWidth={1.5}>
+    <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+    <path
+      d="M3 8l4 -4h7l4 4v8l-4 4h-7l-4 -4z"
+      fill="currentColor"
+      fillOpacity={0.12}
+    />
+    <path
+      d="M8 8l4 -4h5l4 4v8l-4 4h-5l-4 -4z"
+      fill="currentColor"
+      fillOpacity={0.24}
+    />
+  </g>,
+  tablerIconProps,
+);
+
 // tabler-icons: lock-open (via Figma)
 export const UnlockedIcon = createIcon(
   <g>
@@ -355,6 +372,30 @@ export const EllipseIcon = createIcon(
     <circle cx="12" cy="12" r="9"></circle>
   </g>,
 
+  tablerIconProps,
+);
+
+export const BlockArrowIcon = createIcon(
+  <g strokeWidth="1.5">
+    <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+    <path d="M4 9h8v-4l8 7l-8 7v-4h-8z" />
+  </g>,
+  tablerIconProps,
+);
+
+export const StarIcon = createIcon(
+  <g strokeWidth="1.5">
+    <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+    <path d="M12 3l2.7 5.5l6.1.9l-4.4 4.3l1 6.1l-5.4-2.9l-5.4 2.9l1-6.1l-4.4-4.3l6.1-.9z" />
+  </g>,
+  tablerIconProps,
+);
+
+export const SmartPolygonIcon = createIcon(
+  <g strokeWidth="1.5">
+    <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+    <path d="M8 3h8l5 9l-5 9h-8l-5-9z" />
+  </g>,
   tablerIconProps,
 );
 
