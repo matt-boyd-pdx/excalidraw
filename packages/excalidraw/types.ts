@@ -152,6 +152,7 @@ export type ToolType =
   | "pathArrow"
   | "star"
   | "polygon"
+  | "manyToMany"
   | "arrow"
   | "line"
   | "freedraw"

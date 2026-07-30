@@ -30,14 +30,14 @@ const getOutlineSize = (points: readonly LocalPoint[]) => {
 };
 
 const isConvertibleToPolygon = (element: ExcalidrawElement) =>
-  isSmartShapeElement(element) ||
+  (isSmartShapeElement(element) && element.type !== "manyToMany") ||
   element.type === "rectangle" ||
   element.type === "diamond" ||
   element.type === "ellipse";
 
 const getElementOutline = (element: ExcalidrawElement): LocalPoint[] => {
   if (isSmartShapeElement(element)) {
-    return getSmartShapePoints(element);
+    return [...getSmartShapePoints(element)];
   }
 
   if (element.type === "diamond") {

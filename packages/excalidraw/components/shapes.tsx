@@ -8,6 +8,7 @@ import {
   BlockArrowIcon,
   StarIcon,
   SmartPolygonIcon,
+  ManyToManyIcon,
   ArrowIcon,
   LineIcon,
   FreedrawIcon,
@@ -83,6 +84,14 @@ export const SHAPES = [
     key: null,
     numericKey: null,
     fillable: true,
+    toolbar: false,
+  },
+  {
+    icon: ManyToManyIcon,
+    value: "manyToMany",
+    key: null,
+    numericKey: null,
+    fillable: false,
     toolbar: false,
   },
   {

@@ -1,7 +1,10 @@
 import type { ElementOrToolType } from "@excalidraw/excalidraw/types";
 
 const isSmartShapeType = (type: ElementOrToolType) =>
-  type === "pathArrow" || type === "star" || type === "polygon";
+  type === "pathArrow" ||
+  type === "star" ||
+  type === "polygon" ||
+  type === "manyToMany";
 
 export const hasBackground = (type: ElementOrToolType) =>
   type === "rectangle" ||

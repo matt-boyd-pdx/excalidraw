@@ -50,6 +50,7 @@ import {
 } from "./utils";
 import { intersectElementWithLineSegment } from "./collision";
 import { elementOverlapsWithFrame, getContainingFrame } from "./frame";
+import { getManyToManyPoints } from "./manyToMany";
 
 import type { Drawable, Op } from "roughjs/bin/core";
 import type { Point as RoughPoint } from "roughjs/bin/geometry";
@@ -971,6 +972,8 @@ export const getSmartShapePoints = (element: ExcalidrawSmartShapeElement) => {
         element.height,
         normalizePolygonSides(element.sides),
       );
+    case "manyToMany":
+      return getManyToManyPoints(element);
   }
 };
 

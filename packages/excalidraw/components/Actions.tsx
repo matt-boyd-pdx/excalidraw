@@ -85,6 +85,7 @@ import {
   BlockArrowIcon,
   StarIcon,
   SmartPolygonIcon,
+  ManyToManyIcon,
   pencilIcon,
 } from "./icons";
 
@@ -191,7 +192,8 @@ export const SelectedShapeActions = ({
     (element) =>
       element.type === "pathArrow" ||
       element.type === "star" ||
-      element.type === "polygon",
+      element.type === "polygon" ||
+      element.type === "manyToMany",
   );
 
   const showAlignActions =
@@ -1132,6 +1134,11 @@ export const ShapesSwitcher = ({
       icon: SmartPolygonIcon,
       title: capitalizeString(t("toolBar.polygon")),
     },
+    {
+      type: "manyToMany",
+      icon: ManyToManyIcon,
+      title: capitalizeString(t("toolBar.manyToMany")),
+    },
   ] as const;
 
   const frameToolSelected = activeTool.type === "frame";
@@ -1219,7 +1226,7 @@ export const ShapesSwitcher = ({
                 defaultOption={displayedOption.type}
                 namePrefix="smartShapeType"
                 title={capitalizeString(t("toolBar.smartShapes"))}
-                data-testid="toolbar-smart-shapes"
+                data-testid="toolbar-pathArrow"
                 onToolChange={(type) =>
                   app.setActiveTool({ type: type as ToolType })
                 }

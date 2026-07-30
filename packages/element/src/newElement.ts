@@ -27,6 +27,7 @@ import {
   normalizeStarPoints,
   normalizeStarPointSize,
 } from "./bounds";
+import { normalizeManyToManyCounts } from "./manyToMany";
 import { newElementWith } from "./mutateElement";
 import { getBoundTextMaxWidth } from "./textElement";
 import { normalizeText, measureText } from "./textMeasurements";
@@ -56,6 +57,7 @@ import type {
   ExcalidrawPolygonElement,
   ExcalidrawStarElement,
   ExcalidrawPathArrowElement,
+  ExcalidrawManyToManyElement,
 } from "./types";
 
 export type ElementConstructorOpts = MarkOptional<
@@ -171,7 +173,13 @@ export const newElement = (
     type: ExcalidrawGenericElement["type"];
   } & ElementConstructorOpts &
     Partial<Pick<ExcalidrawStarElement, "pointCount" | "pointSize">> &
-    Partial<Pick<ExcalidrawPolygonElement, "sides">>,
+    Partial<Pick<ExcalidrawPolygonElement, "sides">> &
+    Partial<
+      Pick<
+        ExcalidrawManyToManyElement,
+        "groupCounts" | "pointPositions" | "pointBindings"
+      >
+    >,
 ): NonDeleted<ExcalidrawGenericElement> => {
   const element = _newElementBase<ExcalidrawGenericElement>(opts.type, opts);
 
@@ -187,6 +195,15 @@ export const newElement = (
     return {
       ...element,
       sides: normalizePolygonSides(opts.sides),
+    } as NonDeleted<ExcalidrawGenericElement>;
+  }
+
+  if (opts.type === "manyToMany") {
+    return {
+      ...element,
+      groupCounts: normalizeManyToManyCounts(opts.groupCounts),
+      pointPositions: opts.pointPositions,
+      pointBindings: opts.pointBindings,
     } as NonDeleted<ExcalidrawGenericElement>;
   }
 

@@ -68,6 +68,7 @@ import {
   getElementAbsoluteCoords,
 } from "./bounds";
 import { shouldTestInside } from "./collision";
+import { getManyToManyEdges } from "./manyToMany";
 
 import type {
   ExcalidrawElement,
@@ -235,6 +236,7 @@ export const generateRoughOptions = (
     case "pathArrow":
     case "star":
     case "polygon":
+    case "manyToMany":
     case "ellipse": {
       options.fillStyle = element.fillStyle;
       options.fill = isTransparent(element.backgroundColor)
@@ -1025,6 +1027,15 @@ const _generateElementShape = (
       );
       return shape;
     }
+    case "manyToMany": {
+      const lineOptions = generateRoughOptions(element, false, isDarkMode);
+      return getManyToManyEdges(element).map(([start, end]) =>
+        generator.line(start[0], start[1], end[0], end[1], {
+          ...lineOptions,
+          fill: undefined,
+        }),
+      );
+    }
     case "ellipse": {
       const shape: ElementShapes[typeof element.type] = generator.ellipse(
         element.width / 2,
@@ -1263,7 +1274,10 @@ export const getElementShape = <Point extends GlobalPoint | LocalPoint>(
     case "iframe":
     case "text":
     case "selection":
-      return getPolygonShape(element);
+    case "manyToMany":
+      return getPolygonShape(
+        element as Extract<ExcalidrawElement, { type: "rectangle" }>,
+      );
     case "pathArrow":
     case "star":
     case "polygon": {

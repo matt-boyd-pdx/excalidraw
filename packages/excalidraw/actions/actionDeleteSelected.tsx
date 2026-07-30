@@ -112,19 +112,55 @@ const deleteSelectedElements = (
       return newElementWith(el, { isDeleted: true });
     }
 
-    // if deleting a frame, remove the children from it and select them
-    if (el.frameId && framesToBeDeleted.has(el.frameId)) {
-      shouldSelectEditingGroup = false;
-      if (!isBoundToContainer(el)) {
-        selectedElementIds[el.id] = true;
+    let nextElement = el;
+
+    if (nextElement.type === "manyToMany") {
+      const existingPointBindings = nextElement.pointBindings;
+      const pointBindings = existingPointBindings?.map((binding) =>
+        binding && appState.selectedElementIds[binding.elementId]
+          ? null
+          : binding,
+      );
+      if (
+        pointBindings?.some(
+          (binding, index) => binding !== existingPointBindings?.[index],
+        )
+      ) {
+        nextElement = newElementWith(nextElement, { pointBindings });
       }
-      return newElementWith(el, { frameId: null });
     }
 
-    if (isBoundToContainer(el) && appState.selectedElementIds[el.containerId]) {
-      return newElementWith(el, { isDeleted: true });
+    if (
+      nextElement.boundElements?.some(
+        (bound) =>
+          bound.type === "manyToMany" && appState.selectedElementIds[bound.id],
+      )
+    ) {
+      nextElement = newElementWith(nextElement, {
+        boundElements: nextElement.boundElements.filter(
+          (bound) =>
+            bound.type !== "manyToMany" ||
+            !appState.selectedElementIds[bound.id],
+        ),
+      });
     }
-    return el;
+
+    // if deleting a frame, remove the children from it and select them
+    if (nextElement.frameId && framesToBeDeleted.has(nextElement.frameId)) {
+      shouldSelectEditingGroup = false;
+      if (!isBoundToContainer(nextElement)) {
+        selectedElementIds[nextElement.id] = true;
+      }
+      return newElementWith(nextElement, { frameId: null });
+    }
+
+    if (
+      isBoundToContainer(nextElement) &&
+      appState.selectedElementIds[nextElement.containerId]
+    ) {
+      return newElementWith(nextElement, { isDeleted: true });
+    }
+    return nextElement;
   });
 
   let nextEditingGroupId = appState.editingGroupId;

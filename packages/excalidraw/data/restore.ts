@@ -37,7 +37,9 @@ import {
   isValidPolygon,
   projectFixedPointOntoDiagonal,
   isNonDeletedElement,
+  isBindableElement,
 } from "@excalidraw/element";
+import { normalizeManyToManyCounts } from "@excalidraw/element";
 import { normalizeFixedPoint } from "@excalidraw/element";
 import {
   updateElbowArrowPoints,
@@ -217,6 +219,7 @@ export const AllowedExcalidrawActiveTools: Record<
   pathArrow: true,
   star: true,
   polygon: true,
+  manyToMany: true,
   line: true,
   image: true,
   arrow: true,
@@ -771,6 +774,33 @@ export const restoreElement = (
     case "polygon":
       return restoreElementWithProperties(element, {
         sides: normalizePolygonSides(element.sides),
+      });
+    case "manyToMany":
+      return restoreElementWithProperties(element, {
+        groupCounts: normalizeManyToManyCounts(element.groupCounts),
+        pointPositions: Array.isArray(element.pointPositions)
+          ? element.pointPositions
+          : undefined,
+        pointBindings: Array.isArray(element.pointBindings)
+          ? element.pointBindings.map((binding) => {
+              if (!binding?.elementId) {
+                return null;
+              }
+              const target =
+                targetElementsMap.get(binding.elementId) ??
+                existingElementsMap?.get(binding.elementId);
+              return target && isBindableElement(target)
+                ? {
+                    ...binding,
+                    fixedPoint: normalizeFixedPoint(binding.fixedPoint),
+                    mode:
+                      binding.mode === "orbit" || binding.mode === "skip"
+                        ? binding.mode
+                        : "inside",
+                  }
+                : null;
+            })
+          : undefined,
       });
     case "magicframe":
     case "frame":

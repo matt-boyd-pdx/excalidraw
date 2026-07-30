@@ -448,6 +448,17 @@ type Element<T extends DrawingToolName> = T extends "line" | "freedraw"
 
 export class UI {
   static clickTool = (toolName: ToolType | "lock") => {
+    if (
+      toolName === "star" ||
+      toolName === "polygon" ||
+      toolName === "manyToMany"
+    ) {
+      fireEvent.pointerDown(
+        GlobalTestState.renderResult.getByToolName("pathArrow"),
+      );
+      fireEvent.click(GlobalTestState.renderResult.getByToolName(toolName));
+      return;
+    }
     fireEvent.click(GlobalTestState.renderResult.getByToolName(toolName));
   };
 

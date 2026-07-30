@@ -399,6 +399,18 @@ export const SmartPolygonIcon = createIcon(
   tablerIconProps,
 );
 
+export const ManyToManyIcon = createIcon(
+  <g strokeWidth="1.5">
+    <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+    <path d="M7 7l10 2M7 7l10 8M7 17l10-8M7 17l10-2" />
+    <circle cx="5" cy="7" r="2" />
+    <circle cx="5" cy="17" r="2" />
+    <circle cx="19" cy="9" r="2" />
+    <circle cx="19" cy="15" r="2" />
+  </g>,
+  tablerIconProps,
+);
+
 // tabler-icons: arrow-narrow-right
 export const ArrowIcon = createIcon(
   <g strokeWidth="1.5">

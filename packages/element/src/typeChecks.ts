@@ -39,7 +39,8 @@ export const isSmartShapeElement = <T extends ExcalidrawElement>(
   !!element &&
   (element.type === "pathArrow" ||
     element.type === "star" ||
-    element.type === "polygon");
+    element.type === "polygon" ||
+    element.type === "manyToMany");
 
 export const isInitializedImageElement = <T extends ExcalidrawElement>(
   element: T | null,
@@ -287,6 +288,7 @@ export const isExcalidrawElement = (
     case "pathArrow":
     case "star":
     case "polygon":
+    case "manyToMany":
     case "arrow":
     case "freedraw":
     case "line":
@@ -437,6 +439,7 @@ export const isEligibleFrameChildType = (type: ElementOrToolType) => {
     case "pathArrow":
     case "star":
     case "polygon":
+    case "manyToMany":
     case "arrow":
     case "line":
     case "freedraw":

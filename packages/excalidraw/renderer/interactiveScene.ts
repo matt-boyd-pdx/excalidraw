@@ -49,6 +49,9 @@ import {
   getElementsInGroup,
   getPolygonTextMoveHandle,
   getSelectedGroupIds,
+  getManyToManyPointGroups,
+  MANY_TO_MANY_POINT_HANDLE_SIZE,
+  MANY_TO_MANY_COLORS,
   isSelectedViaGroup,
   selectGroupsFromGivenElements,
 } from "@excalidraw/element";
@@ -1532,6 +1535,44 @@ const renderPolygonTextMoveHandle = (
   context.restore();
 };
 
+const renderManyToManyPointHandles = (
+  context: CanvasRenderingContext2D,
+  renderConfig: InteractiveCanvasRenderConfig,
+  appState: InteractiveCanvasAppState,
+  element: NonDeletedExcalidrawElement,
+  elementsMap: RenderableElementsMap,
+) => {
+  if (element.type !== "manyToMany") {
+    return;
+  }
+  const [, , , , cx, cy] = getElementAbsoluteCoords(element, elementsMap);
+  const center = pointFrom<GlobalPoint>(cx, cy);
+  context.save();
+  context.lineWidth = 1 / appState.zoom.value;
+  const size = MANY_TO_MANY_POINT_HANDLE_SIZE / appState.zoom.value;
+  const halfSize = size / 2;
+  for (const group of getManyToManyPointGroups(element)) {
+    const color = MANY_TO_MANY_COLORS[group[0]?.groupIndex ?? 0];
+    context.fillStyle = color;
+    context.strokeStyle = renderConfig.selectionColor || color;
+    for (const { point } of group) {
+      const global = pointRotateRads(
+        pointFrom<GlobalPoint>(element.x + point[0], element.y + point[1]),
+        center,
+        element.angle,
+      );
+      context.fillRect(global[0] - halfSize, global[1] - halfSize, size, size);
+      context.strokeRect(
+        global[0] - halfSize,
+        global[1] - halfSize,
+        size,
+        size,
+      );
+    }
+  }
+  context.restore();
+};
+
 const renderCropHandles = (
   context: CanvasRenderingContext2D,
   renderConfig: InteractiveCanvasRenderConfig,
@@ -2077,6 +2118,13 @@ const _renderInteractiveScene = ({
           elementsMap,
         );
         renderPolygonTextMoveHandle(
+          context,
+          renderConfig,
+          appState,
+          selectedElements[0],
+          elementsMap,
+        );
+        renderManyToManyPointHandles(
           context,
           renderConfig,
           appState,

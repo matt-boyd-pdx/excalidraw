@@ -490,6 +490,7 @@ export const TOOL_TYPE = {
   pathArrow: "pathArrow",
   star: "star",
   polygon: "polygon",
+  manyToMany: "manyToMany",
   arrow: "arrow",
   line: "line",
   freedraw: "freedraw",

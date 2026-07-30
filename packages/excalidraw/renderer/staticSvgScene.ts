@@ -179,6 +179,40 @@ const renderElementToSvg = (
       addToRoot(g || node, element);
       break;
     }
+    case "manyToMany": {
+      const nodes = ShapeCache.generateElementShape(element, renderConfig).map(
+        (shape) =>
+          roughSVGDrawWithPrecision(rsvg, shape, MAX_DECIMALS_FOR_SVG_EXPORT),
+      );
+      for (const node of nodes) {
+        if (opacity !== 1) {
+          node.setAttribute("stroke-opacity", `${opacity}`);
+          node.setAttribute("fill-opacity", `${opacity}`);
+        }
+        node.setAttribute("stroke-linecap", "round");
+        node.setAttribute(
+          "transform",
+          `translate(${offsetX || 0} ${
+            offsetY || 0
+          }) rotate(${degree} ${cx} ${cy})`,
+        );
+      }
+      const clipped = maybeWrapNodesInFrameClipPath(
+        element,
+        root,
+        nodes,
+        renderConfig.frameRendering,
+        elementsMap,
+      );
+      if (clipped) {
+        addToRoot(clipped, element);
+      } else {
+        const group = svgRoot.ownerDocument.createElementNS(SVG_NS, "g");
+        nodes.forEach((node) => group.appendChild(node));
+        addToRoot(group, element);
+      }
+      break;
+    }
     case "iframe":
     case "embeddable": {
       // render placeholder rectangle

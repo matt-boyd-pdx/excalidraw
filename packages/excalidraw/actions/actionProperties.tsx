@@ -48,6 +48,11 @@ import {
   normalizeStarPoints,
   normalizeStarPointSize,
   normalizePathArrowRadius,
+  manyToManyCountsToAttribute,
+  normalizeManyToManyCounts,
+  reconcileManyToManyPointPositions,
+  reconcileManyToManyPointValues,
+  fitManyToManyElementToPoints,
 } from "@excalidraw/element";
 
 import {
@@ -885,6 +890,7 @@ type SmartShapeProperties = {
   pointSize?: number;
   sides?: number;
   pathArrowRadius?: number;
+  groupCounts?: string;
 };
 
 const smartShapeRatioToPercent = (value: number) => Math.round(value * 100);
@@ -929,6 +935,33 @@ export const actionChangeSmartShapeProperties = register<SmartShapeProperties>({
                   ? el.sides
                   : normalizePolygonSides(value.sides),
             });
+          case "manyToMany": {
+            if (value.groupCounts === undefined) {
+              return el;
+            }
+            const groupCounts = normalizeManyToManyCounts(value.groupCounts);
+            const pointCount = groupCounts.reduce(
+              (total, count) => total + count,
+              0,
+            );
+            const pointPositions = reconcileManyToManyPointPositions(
+              el,
+              groupCounts,
+            );
+            return newElementWith(el, {
+              ...fitManyToManyElementToPoints(
+                { ...el, groupCounts },
+                pointPositions,
+              ),
+              groupCounts,
+              pointBindings: reconcileManyToManyPointValues(
+                el.groupCounts,
+                groupCounts,
+                el.pointBindings,
+                Array.from({ length: pointCount }, () => null),
+              ),
+            });
+          }
           default:
             return el;
         }
@@ -996,6 +1029,20 @@ export const actionChangeSmartShapeProperties = register<SmartShapeProperties>({
           ? null
           : smartShapeRatioToPercent(DEFAULT_PATH_ARROW_RADIUS),
     );
+    const groupCounts = getFormValue(
+      elements,
+      app,
+      (element) =>
+        manyToManyCountsToAttribute(
+          (
+            element as ExcalidrawSmartShapeElement & {
+              type: "manyToMany";
+            }
+          ).groupCounts ?? [],
+        ),
+      (element) => element.type === "manyToMany",
+      (hasSelection) => (hasSelection ? null : "2,3"),
+    );
 
     return (
       <fieldset>
@@ -1052,10 +1099,49 @@ export const actionChangeSmartShapeProperties = register<SmartShapeProperties>({
             testId="polygonSides"
           />
         )}
+        {smartShapeType === "manyToMany" && (
+          <ManyToManyGroupsInput
+            value={groupCounts ?? "2,3"}
+            onCommit={(value) => updateData({ groupCounts: value })}
+          />
+        )}
       </fieldset>
     );
   },
 });
+
+const ManyToManyGroupsInput = ({
+  value,
+  onCommit,
+}: {
+  value: string;
+  onCommit: (value: string) => void;
+}) => {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => setDraft(value), [value]);
+  const commit = () => {
+    const next = manyToManyCountsToAttribute(normalizeManyToManyCounts(draft));
+    setDraft(next);
+    onCommit(next);
+  };
+  return (
+    <label>
+      {t("labels.manyToManyGroups")}
+      <input
+        data-testid="manyToManyGroups"
+        aria-label={t("labels.manyToManyGroups")}
+        value={draft}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={commit}
+        onKeyDown={(event) => {
+          if (event.key === KEYS.ENTER) {
+            commit();
+          }
+        }}
+      />
+    </label>
+  );
+};
 
 export const actionChangeFontSize = register<ExcalidrawTextElement["fontSize"]>(
   {

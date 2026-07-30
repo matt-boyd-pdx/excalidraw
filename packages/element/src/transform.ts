@@ -566,7 +566,8 @@ export const convertToExcalidrawElements = (
         break;
       }
       case "star":
-      case "polygon": {
+      case "polygon":
+      case "manyToMany": {
         excalidrawElement = newElement({
           width: element?.width || DEFAULT_DIMENSION,
           height: element?.height || DEFAULT_DIMENSION,

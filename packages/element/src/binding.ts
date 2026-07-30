@@ -64,6 +64,10 @@ import {
   deconstructRectanguloidElement,
   projectFixedPointOntoDiagonal,
 } from "./utils";
+import {
+  fitManyToManyElementToPoints,
+  getManyToManyNormalizedPoints,
+} from "./manyToMany";
 
 import { isNonDeletedElement } from ".";
 
@@ -1150,6 +1154,39 @@ export const updateBoundElements = (
       );
     }
 
+    if (element?.type === "manyToMany" && isNonDeletedElement(element)) {
+      const positions = [...getManyToManyNormalizedPoints(element)];
+      let changed = false;
+      const ownCenter = elementCenterPoint(element, elementsMap);
+      element.pointBindings?.forEach((binding, pointIndex) => {
+        if (binding?.elementId !== changedElement.id) {
+          return;
+        }
+        const global = getGlobalFixedPointForBindableElement(
+          binding.fixedPoint,
+          changedElement,
+          elementsMap,
+        );
+        const unrotated = pointRotateRads(
+          global,
+          ownCenter,
+          -element.angle as Radians,
+        );
+        positions[pointIndex] = [
+          element.width ? (unrotated[0] - element.x) / element.width : 0,
+          element.height ? (unrotated[1] - element.y) / element.height : 0,
+        ];
+        changed = true;
+      });
+      if (changed) {
+        scene.mutateElement(
+          element,
+          fitManyToManyElementToPoints(element, positions),
+        );
+      }
+      return;
+    }
+
     if (!isArrowElement(element) || !isNonDeletedElement(element)) {
       return;
     }
@@ -2098,6 +2135,20 @@ export const fixDuplicatedBindingsAfterDuplication = (
               elementId: newEndBindingId,
             }
           : null,
+      });
+    }
+    if (
+      duplicateElement.type === "manyToMany" &&
+      duplicateElement.pointBindings
+    ) {
+      Object.assign(duplicateElement, {
+        pointBindings: duplicateElement.pointBindings.map((binding) => {
+          if (!binding) {
+            return null;
+          }
+          const elementId = origIdToDuplicateId.get(binding.elementId);
+          return elementId ? { ...binding, elementId } : null;
+        }),
       });
     }
 

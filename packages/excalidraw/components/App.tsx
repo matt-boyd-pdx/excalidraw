@@ -266,6 +266,12 @@ import {
   getSmartArrowHeadControls,
   getPolygonTextMoveHandle,
   type SmartArrowHeadControl,
+  getManyToManyPoints,
+  getManyToManyNormalizedPoints,
+  elementCenterPoint,
+  normalizeFixedPoint,
+  fitManyToManyElementToPoints,
+  getGlobalFixedPointForBindableElement,
 } from "@excalidraw/element";
 
 import type { GlobalPoint, LocalPoint, Radians } from "@excalidraw/math";
@@ -672,6 +678,11 @@ class App extends React.Component<AppProps, AppState> {
     originLocal: LocalPoint;
   } | null = null;
 
+  private manyToManyPointDrag: {
+    elementId: ExcalidrawElement["id"];
+    pointIndex: number;
+  } | null = null;
+
   private polygonTextHandleDrag: {
     textId: ExcalidrawElement["id"];
     originPointer: GlobalPoint;
@@ -863,6 +874,155 @@ class App extends React.Component<AppProps, AppState> {
     }
     this.scene.mutateElement(element, updates as ElementUpdate<typeof element>);
     return true;
+  };
+
+  private getManyToManyPointAtPoint = (
+    element: NonDeletedExcalidrawElement,
+    point: { x: number; y: number },
+  ) => {
+    if (element.type !== "manyToMany" || element.locked) {
+      return null;
+    }
+    const local = this.scenePointToElementLocal(element, point);
+    const hitRadius = 10 / this.state.zoom.value;
+    const points = getManyToManyPoints(element);
+    for (let pointIndex = points.length - 1; pointIndex >= 0; pointIndex--) {
+      if (pointDistance(local, points[pointIndex]) <= hitRadius) {
+        return { pointIndex };
+      }
+    }
+    return null;
+  };
+
+  private dragManyToManyPoint = (point: { x: number; y: number }) => {
+    const drag = this.manyToManyPointDrag;
+    if (!drag) {
+      return false;
+    }
+    const element = this.scene.getNonDeletedElementsMap().get(drag.elementId);
+    if (!element || element.type !== "manyToMany") {
+      return false;
+    }
+    const local = this.scenePointToElementLocal(element, point);
+    const positions = [...getManyToManyNormalizedPoints(element)];
+    positions[drag.pointIndex] = [
+      element.width ? local[0] / element.width : 0,
+      element.height ? local[1] / element.height : 0,
+    ];
+    this.scene.mutateElement(
+      element,
+      fitManyToManyElementToPoints(element, positions),
+    );
+
+    const elementsMap = this.scene.getNonDeletedElementsMap();
+    const target = getHoveredElementForBinding(
+      pointFrom<GlobalPoint>(point.x, point.y),
+      this.scene
+        .getNonDeletedElements()
+        .filter(
+          (candidate) =>
+            candidate.id !== element.id && isBindableElement(candidate),
+        ),
+      elementsMap,
+      maxBindingDistance_simple(this.state.zoom),
+    );
+    this.setState({
+      suggestedBinding: target ? { element: target } : null,
+    });
+    return true;
+  };
+
+  private commitManyToManyPointBinding = (point: { x: number; y: number }) => {
+    const drag = this.manyToManyPointDrag;
+    if (!drag) {
+      return;
+    }
+    const elementsMap = this.scene.getNonDeletedElementsMap();
+    const element = elementsMap.get(drag.elementId);
+    if (!element || element.type !== "manyToMany") {
+      return;
+    }
+    const oldBinding = element.pointBindings?.[drag.pointIndex] ?? null;
+    const candidates = this.scene
+      .getNonDeletedElements()
+      .filter(
+        (candidate) =>
+          candidate.id !== element.id && isBindableElement(candidate),
+      );
+    const target = getHoveredElementForBinding(
+      pointFrom<GlobalPoint>(point.x, point.y),
+      candidates,
+      elementsMap,
+      maxBindingDistance_simple(this.state.zoom),
+    );
+    const bindings = Array.from(
+      { length: getManyToManyPoints(element).length },
+      (_, index) => element.pointBindings?.[index] ?? null,
+    );
+
+    if (target) {
+      const targetCenter = elementCenterPoint(target, elementsMap);
+      const unrotated = pointRotateRads(
+        pointFrom<GlobalPoint>(point.x, point.y),
+        targetCenter,
+        -target.angle as Radians,
+      );
+      const binding = {
+        elementId: target.id,
+        fixedPoint: normalizeFixedPoint([
+          target.width ? (unrotated[0] - target.x) / target.width : 0.5,
+          target.height ? (unrotated[1] - target.y) / target.height : 0.5,
+        ]),
+        mode: "inside",
+      } as const;
+      bindings[drag.pointIndex] = binding;
+
+      const boundPoint = getGlobalFixedPointForBindableElement(
+        binding.fixedPoint,
+        target,
+        elementsMap,
+      );
+      const local = this.scenePointToElementLocal(element, {
+        x: boundPoint[0],
+        y: boundPoint[1],
+      });
+      const positions = [...getManyToManyNormalizedPoints(element)];
+      positions[drag.pointIndex] = [
+        local[0] / element.width,
+        local[1] / element.height,
+      ];
+      this.scene.mutateElement(element, {
+        ...fitManyToManyElementToPoints(element, positions),
+        pointBindings: bindings,
+      });
+
+      if (!target.boundElements?.some((bound) => bound.id === element.id)) {
+        this.scene.mutateElement(target, {
+          boundElements: [
+            ...(target.boundElements ?? []),
+            { id: element.id, type: "manyToMany" },
+          ],
+        });
+      }
+    } else {
+      bindings[drag.pointIndex] = null;
+      this.scene.mutateElement(element, { pointBindings: bindings });
+    }
+
+    if (
+      oldBinding &&
+      oldBinding.elementId !== target?.id &&
+      !bindings.some((binding) => binding?.elementId === oldBinding.elementId)
+    ) {
+      const oldTarget = elementsMap.get(oldBinding.elementId);
+      if (oldTarget && isBindableElement(oldTarget)) {
+        this.scene.mutateElement(oldTarget, {
+          boundElements: oldTarget.boundElements?.filter(
+            (bound) => bound.id !== element.id,
+          ),
+        });
+      }
+    }
   };
 
   /**
@@ -8493,6 +8653,34 @@ class App extends React.Component<AppProps, AppState> {
         pointerDownState.eventListeners.onUp = onPointerUp;
         return;
       }
+
+      const manyToManyHit = this.getManyToManyPointAtPoint(
+        selectedElements[0],
+        pointerDownState.origin,
+      );
+      if (manyToManyHit) {
+        this.store.scheduleCapture();
+        this.manyToManyPointDrag = {
+          elementId: selectedElements[0].id,
+          pointIndex: manyToManyHit.pointIndex,
+        };
+        pointerDownState.drag.blockDragging = true;
+        pointerDownState.hit.element = selectedElements[0];
+        pointerDownState.hit.allHitElements = [selectedElements[0]];
+
+        const onPointerMove =
+          this.onPointerMoveFromPointerDownHandler(pointerDownState);
+        const onPointerUp =
+          this.onPointerUpFromPointerDownHandler(pointerDownState);
+        this.missingPointerEventCleanupEmitter.once((_event) =>
+          onPointerUp(_event || event.nativeEvent),
+        );
+        window.addEventListener(EVENT.POINTER_MOVE, onPointerMove);
+        window.addEventListener(EVENT.POINTER_UP, onPointerUp);
+        pointerDownState.eventListeners.onMove = onPointerMove;
+        pointerDownState.eventListeners.onUp = onPointerUp;
+        return;
+      }
     }
 
     if (
@@ -10323,6 +10511,13 @@ class App extends React.Component<AppProps, AppState> {
         return;
       }
 
+      if (this.dragManyToManyPoint(pointerCoords)) {
+        pointerDownState.drag.hasOccurred = true;
+        pointerDownState.lastCoords.x = pointerCoords.x;
+        pointerDownState.lastCoords.y = pointerCoords.y;
+        return;
+      }
+
       if (this.dragPolygonTextHandle(pointerCoords)) {
         pointerDownState.drag.hasOccurred = true;
         pointerDownState.lastCoords.x = pointerCoords.x;
@@ -11244,7 +11439,14 @@ class App extends React.Component<AppProps, AppState> {
     return withBatchedUpdates((childEvent: PointerEvent) => {
       const elementsMap = this.scene.getNonDeletedElementsMap();
 
+      if (this.manyToManyPointDrag) {
+        this.commitManyToManyPointBinding(
+          viewportCoordsToSceneCoords(childEvent, this.state),
+        );
+        this.setState({ suggestedBinding: null });
+      }
       this.smartArrowHandleDrag = null;
+      this.manyToManyPointDrag = null;
       this.polygonTextHandleDrag = null;
 
       this.removePointer(childEvent);
@@ -11661,6 +11863,19 @@ class App extends React.Component<AppProps, AppState> {
             isDragging: false,
           },
         );
+        if (newElement.type === "manyToMany") {
+          this.scene.mutateElement(
+            newElement,
+            fitManyToManyElementToPoints(
+              newElement,
+              getManyToManyNormalizedPoints(newElement),
+            ),
+            {
+              informMutation: false,
+              isDragging: false,
+            },
+          );
+        }
         // the above does not guarantee the scene to be rendered again, hence the trigger below
         this.scene.triggerUpdate();
       }

@@ -16,6 +16,7 @@ import {
   computeBoundTextPosition,
   getBoundTextElement,
   getSmartShapePoints,
+  getManyToManyEdges,
   LinearElementEditor,
 } from "@excalidraw/element";
 import { pointFrom, type LocalPoint, type Radians } from "@excalidraw/math";
@@ -99,6 +100,30 @@ describe("element locking", () => {
       expect(
         selected.type === "pathArrow" ? selected.pathArrowRadius : null,
       ).toBe(0.4);
+    });
+
+    it("updates many-to-many groups from a comma-separated attribute", () => {
+      const graph = API.createElement({
+        type: "manyToMany",
+        width: 300,
+        height: 200,
+        groupCounts: [2, 3],
+      });
+      API.setElements([graph]);
+      API.setSelectedElements([graph]);
+
+      const input = screen.getByTestId("manyToManyGroups");
+      expect(input).toHaveValue("2,3");
+      fireEvent.change(input, { target: { value: "2,3,4" } });
+      fireEvent.blur(input);
+
+      const [selected] = API.getSelectedElements();
+      expect(selected.type).toBe("manyToMany");
+      if (selected.type !== "manyToMany") {
+        throw new Error("Expected a many-to-many smart shape");
+      }
+      expect(selected.groupCounts).toEqual([2, 3, 4]);
+      expect(getManyToManyEdges(selected)).toHaveLength(26);
     });
 
     it.each(["pathArrow", "star", "polygon"] as const)(

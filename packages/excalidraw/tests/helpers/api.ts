@@ -44,6 +44,7 @@ import type {
   ExcalidrawElbowArrowElement,
   ExcalidrawArrowElement,
   ExcalidrawPathArrowElement,
+  ExcalidrawManyToManyElement,
   FixedSegment,
   NonDeleted,
   NonDeletedExcalidrawElement,
@@ -209,6 +210,9 @@ export class API {
     pointSize?: number;
     pointCount?: number;
     sides?: number;
+    groupCounts?: ExcalidrawManyToManyElement["groupCounts"];
+    pointPositions?: ExcalidrawManyToManyElement["pointPositions"];
+    pointBindings?: ExcalidrawManyToManyElement["pointBindings"];
     // text props
     text?: T extends "text" ? ExcalidrawTextElement["text"] : never;
     fontSize?: T extends "text" ? ExcalidrawTextElement["fontSize"] : never;
@@ -431,6 +435,17 @@ export class API {
         break;
       case "magicframe":
         element = newMagicFrameElement({ ...base, width, height });
+        break;
+      case "manyToMany":
+        element = newElement({
+          ...base,
+          width,
+          height,
+          type,
+          groupCounts: rest.groupCounts,
+          pointPositions: rest.pointPositions,
+          pointBindings: rest.pointBindings,
+        });
         break;
       default:
         assertNever(

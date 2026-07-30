@@ -34,7 +34,7 @@ export type FractionalIndex = string & { _brand: "franctionalIndex" };
 
 export type BoundElement = Readonly<{
   id: ExcalidrawLinearElement["id"];
-  type: "arrow" | "text";
+  type: "arrow" | "text" | "manyToMany";
 }>;
 
 type _ExcalidrawElementBase = Readonly<{
@@ -106,6 +106,16 @@ export type ExcalidrawStarElement = _ExcalidrawElementBase & {
 export type ExcalidrawPolygonElement = _ExcalidrawElementBase & {
   type: "polygon";
   sides?: number;
+};
+
+export type ExcalidrawManyToManyElement = _ExcalidrawElementBase & {
+  type: "manyToMany";
+  /** Point counts for each color group. A single group is rendered as a clique. */
+  groupCounts?: readonly number[];
+  /** Optional normalized point positions, flattened in group order. */
+  pointPositions?: readonly FixedPoint[];
+  /** Optional bindings, flattened in the same order as pointPositions. */
+  pointBindings?: readonly (FixedPointBinding | null)[];
 };
 
 export type ExcalidrawEmbeddableElement = _ExcalidrawElementBase &
@@ -194,7 +204,8 @@ export type ExcalidrawGenericElement =
   | ExcalidrawDiamondElement
   | ExcalidrawEllipseElement
   | ExcalidrawStarElement
-  | ExcalidrawPolygonElement;
+  | ExcalidrawPolygonElement
+  | ExcalidrawManyToManyElement;
 
 export type ExcalidrawFlowchartNodeElement =
   | ExcalidrawRectangleElement
@@ -209,7 +220,8 @@ export type ExcalidrawRectanguloidElement =
   | ExcalidrawIframeLikeElement
   | ExcalidrawFrameLikeElement
   | ExcalidrawEmbeddableElement
-  | ExcalidrawSelectionElement;
+  | ExcalidrawSelectionElement
+  | ExcalidrawManyToManyElement;
 
 /**
  * ExcalidrawElement should be JSON serializable and (eventually) contain
@@ -385,7 +397,8 @@ export type ExcalidrawPathArrowElement = ExcalidrawLinearElementBase &
 export type ExcalidrawSmartShapeElement =
   | ExcalidrawPathArrowElement
   | ExcalidrawStarElement
-  | ExcalidrawPolygonElement;
+  | ExcalidrawPolygonElement
+  | ExcalidrawManyToManyElement;
 
 export type FixedSegment = {
   start: LocalPoint;
