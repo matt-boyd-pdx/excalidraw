@@ -18,13 +18,16 @@ import {
   getSmartShapePoints,
   getManyToManyEdges,
   LinearElementEditor,
+  getGridCells,
 } from "@excalidraw/element";
 import { pointFrom, type LocalPoint, type Radians } from "@excalidraw/math";
 
 import { Excalidraw } from "../index";
 import { API } from "../tests/helpers/api";
-import { UI } from "../tests/helpers/ui";
+import { Pointer, UI } from "../tests/helpers/ui";
 import { render } from "../tests/test-utils";
+
+const { h } = window;
 
 describe("element locking", () => {
   beforeEach(async () => {
@@ -124,6 +127,91 @@ describe("element locking", () => {
       }
       expect(selected.groupCounts).toEqual([2, 3, 4]);
       expect(getManyToManyEdges(selected)).toHaveLength(26);
+    });
+
+    it("reconfigures a grid and remembers the last configuration", () => {
+      const grid = API.createElement({
+        type: "grid",
+        width: 320,
+        height: 200,
+        gridDimensions: [2, 3],
+        gridSpacing: 0,
+      });
+      API.setElements([grid]);
+      API.setSelectedElements([grid]);
+
+      const dimensions = screen.getByTestId("gridDimensions");
+      const spacing = screen.getByTestId("gridSpacing");
+      expect(dimensions).toHaveValue("2,3");
+      expect(spacing).toHaveValue(0);
+
+      fireEvent.change(dimensions, { target: { value: "3,4" } });
+      fireEvent.blur(dimensions);
+      fireEvent.change(spacing, { target: { value: "12" } });
+      fireEvent.blur(spacing);
+
+      const [selected] = API.getSelectedElements();
+      expect(selected.type).toBe("grid");
+      if (selected.type !== "grid") {
+        throw new Error("Expected a grid smart shape");
+      }
+      expect(selected.gridDimensions).toEqual([3, 4]);
+      expect(selected.gridSpacing).toBe(12);
+      expect(getGridCells(selected)).toHaveLength(12);
+      expect(h.state.currentItemGridDimensions).toEqual([3, 4]);
+      expect(h.state.currentItemGridSpacing).toBe(12);
+
+      API.setSelectedElements([]);
+      UI.clickTool("grid");
+      const pointer = new Pointer("mouse");
+      pointer.downAt(500, 100);
+      pointer.moveTo(820, 300);
+      pointer.upAt();
+
+      const created = h.elements.find(
+        (element) => element.type === "grid" && element.id !== grid.id,
+      );
+      expect(created?.type).toBe("grid");
+      if (created?.type !== "grid") {
+        throw new Error("Expected a newly drawn grid");
+      }
+      expect(created.gridDimensions).toEqual([3, 4]);
+      expect(created.gridSpacing).toBe(12);
+    });
+
+    it("decomposes a grid into grouped rectangles that can be ungrouped", () => {
+      const grid = API.createElement({
+        type: "grid",
+        x: 100,
+        y: 100,
+        width: 320,
+        height: 110,
+        gridDimensions: [2, 3],
+        gridSpacing: 10,
+        angle: 0.2 as Radians,
+      });
+      API.setElements([grid]);
+      API.setSelectedElements([grid]);
+
+      fireEvent.click(screen.getByTitle("Convert to polygon"));
+
+      const converted = API.getSelectedElements();
+      expect(converted).toHaveLength(6);
+      expect(converted.every((element) => element.type === "rectangle")).toBe(
+        true,
+      );
+      const gridGroupId = converted[0].groupIds[0];
+      expect(gridGroupId).toBeTruthy();
+      expect(
+        converted.every((element) => element.groupIds[0] === gridGroupId),
+      ).toBe(true);
+
+      fireEvent.click(screen.getByLabelText("Ungroup selection"));
+      expect(
+        API.getSelectedElements().every(
+          (element) => !element.groupIds.includes(gridGroupId),
+        ),
+      ).toBe(true);
     });
 
     it.each(["pathArrow", "star", "polygon"] as const)(

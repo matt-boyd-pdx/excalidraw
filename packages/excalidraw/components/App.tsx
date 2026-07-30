@@ -10359,7 +10359,14 @@ class App extends React.Component<AppProps, AppState> {
     } as const;
 
     let element;
-    if (elementType === "embeddable") {
+    if (elementType === "grid") {
+      element = newElement({
+        type: "grid",
+        ...baseElementAttributes,
+        gridDimensions: this.state.currentItemGridDimensions,
+        gridSpacing: this.state.currentItemGridSpacing,
+      });
+    } else if (elementType === "embeddable") {
       element = newEmbeddableElement({
         type: "embeddable",
         ...baseElementAttributes,

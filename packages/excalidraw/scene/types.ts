@@ -167,6 +167,7 @@ export type ElementShapes = {
   star: Drawable;
   polygon: Drawable;
   manyToMany: Drawable[];
+  grid: Drawable[];
   iframe: Drawable;
   embeddable: Drawable;
   freedraw: (Drawable | SVGPathString)[];

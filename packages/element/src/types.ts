@@ -118,6 +118,14 @@ export type ExcalidrawManyToManyElement = _ExcalidrawElementBase & {
   pointBindings?: readonly (FixedPointBinding | null)[];
 };
 
+export type ExcalidrawGridElement = _ExcalidrawElementBase & {
+  type: "grid";
+  /** Row and column count, in that order. */
+  gridDimensions?: readonly [number, number];
+  /** Scene-unit gap between adjacent cells. */
+  gridSpacing?: number;
+};
+
 export type ExcalidrawEmbeddableElement = _ExcalidrawElementBase &
   Readonly<{
     type: "embeddable";
@@ -205,7 +213,8 @@ export type ExcalidrawGenericElement =
   | ExcalidrawEllipseElement
   | ExcalidrawStarElement
   | ExcalidrawPolygonElement
-  | ExcalidrawManyToManyElement;
+  | ExcalidrawManyToManyElement
+  | ExcalidrawGridElement;
 
 export type ExcalidrawFlowchartNodeElement =
   | ExcalidrawRectangleElement
@@ -221,7 +230,8 @@ export type ExcalidrawRectanguloidElement =
   | ExcalidrawFrameLikeElement
   | ExcalidrawEmbeddableElement
   | ExcalidrawSelectionElement
-  | ExcalidrawManyToManyElement;
+  | ExcalidrawManyToManyElement
+  | ExcalidrawGridElement;
 
 /**
  * ExcalidrawElement should be JSON serializable and (eventually) contain
@@ -398,7 +408,8 @@ export type ExcalidrawSmartShapeElement =
   | ExcalidrawPathArrowElement
   | ExcalidrawStarElement
   | ExcalidrawPolygonElement
-  | ExcalidrawManyToManyElement;
+  | ExcalidrawManyToManyElement
+  | ExcalidrawGridElement;
 
 export type FixedSegment = {
   start: LocalPoint;

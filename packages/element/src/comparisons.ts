@@ -4,7 +4,8 @@ const isSmartShapeType = (type: ElementOrToolType) =>
   type === "pathArrow" ||
   type === "star" ||
   type === "polygon" ||
-  type === "manyToMany";
+  type === "manyToMany" ||
+  type === "grid";
 
 export const hasBackground = (type: ElementOrToolType) =>
   type === "rectangle" ||

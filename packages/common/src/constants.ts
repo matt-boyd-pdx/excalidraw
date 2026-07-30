@@ -491,6 +491,7 @@ export const TOOL_TYPE = {
   star: "star",
   polygon: "polygon",
   manyToMany: "manyToMany",
+  grid: "grid",
   arrow: "arrow",
   line: "line",
   freedraw: "freedraw",

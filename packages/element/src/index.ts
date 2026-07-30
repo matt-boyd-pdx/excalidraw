@@ -80,6 +80,7 @@ export * from "./heading";
 export * from "./image";
 export * from "./linearElementEditor";
 export * from "./manyToMany";
+export * from "./grid";
 export * from "./mutateElement";
 export * from "./newElement";
 export * from "./positionElementsOnGrid";

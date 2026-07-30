@@ -45,6 +45,7 @@ import type {
   ExcalidrawArrowElement,
   ExcalidrawPathArrowElement,
   ExcalidrawManyToManyElement,
+  ExcalidrawGridElement,
   FixedSegment,
   NonDeleted,
   NonDeletedExcalidrawElement,
@@ -213,6 +214,8 @@ export class API {
     groupCounts?: ExcalidrawManyToManyElement["groupCounts"];
     pointPositions?: ExcalidrawManyToManyElement["pointPositions"];
     pointBindings?: ExcalidrawManyToManyElement["pointBindings"];
+    gridDimensions?: ExcalidrawGridElement["gridDimensions"];
+    gridSpacing?: ExcalidrawGridElement["gridSpacing"];
     // text props
     text?: T extends "text" ? ExcalidrawTextElement["text"] : never;
     fontSize?: T extends "text" ? ExcalidrawTextElement["fontSize"] : never;
@@ -445,6 +448,16 @@ export class API {
           groupCounts: rest.groupCounts,
           pointPositions: rest.pointPositions,
           pointBindings: rest.pointBindings,
+        });
+        break;
+      case "grid":
+        element = newElement({
+          ...base,
+          width,
+          height,
+          type,
+          gridDimensions: rest.gridDimensions,
+          gridSpacing: rest.gridSpacing,
         });
         break;
       default:

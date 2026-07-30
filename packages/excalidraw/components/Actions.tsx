@@ -86,6 +86,7 @@ import {
   StarIcon,
   SmartPolygonIcon,
   ManyToManyIcon,
+  GridIcon,
   pencilIcon,
 } from "./icons";
 
@@ -193,7 +194,8 @@ export const SelectedShapeActions = ({
       element.type === "pathArrow" ||
       element.type === "star" ||
       element.type === "polygon" ||
-      element.type === "manyToMany",
+      element.type === "manyToMany" ||
+      element.type === "grid",
   );
 
   const showAlignActions =
@@ -356,7 +358,9 @@ const CombinedShapeProperties = ({
     (element) =>
       element.type === "pathArrow" ||
       element.type === "star" ||
-      element.type === "polygon",
+      element.type === "polygon" ||
+      element.type === "manyToMany" ||
+      element.type === "grid",
   );
 
   const shouldShowCombinedProperties =
@@ -1138,6 +1142,11 @@ export const ShapesSwitcher = ({
       type: "manyToMany",
       icon: ManyToManyIcon,
       title: capitalizeString(t("toolBar.manyToMany")),
+    },
+    {
+      type: "grid",
+      icon: GridIcon,
+      title: capitalizeString(t("toolBar.grid")),
     },
   ] as const;
 

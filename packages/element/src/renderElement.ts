@@ -409,7 +409,8 @@ const drawElementOnCanvas = (
       rc.draw(ShapeCache.generateElementShape(element, renderConfig));
       break;
     }
-    case "manyToMany": {
+    case "manyToMany":
+    case "grid": {
       context.lineJoin = "round";
       context.lineCap = "round";
       ShapeCache.generateElementShape(element, renderConfig).forEach((shape) =>
@@ -900,6 +901,7 @@ export const renderElement = (
     case "star":
     case "polygon":
     case "manyToMany":
+    case "grid":
     case "line":
     case "arrow":
     case "image":

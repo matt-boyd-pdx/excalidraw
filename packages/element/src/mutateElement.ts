@@ -148,6 +148,8 @@ export const mutateElement = <TElement extends Mutable<ExcalidrawElement>>(
       "sides",
       "groupCounts",
       "pointPositions",
+      "gridDimensions",
+      "gridSpacing",
       "startArrowhead",
       "endArrowhead",
     ].some((property) =>

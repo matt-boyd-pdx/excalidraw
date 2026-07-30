@@ -51,6 +51,7 @@ import {
 import { intersectElementWithLineSegment } from "./collision";
 import { elementOverlapsWithFrame, getContainingFrame } from "./frame";
 import { getManyToManyPoints } from "./manyToMany";
+import { getGridOutlinePoints } from "./grid";
 
 import type { Drawable, Op } from "roughjs/bin/core";
 import type { Point as RoughPoint } from "roughjs/bin/geometry";
@@ -974,6 +975,8 @@ export const getSmartShapePoints = (element: ExcalidrawSmartShapeElement) => {
       );
     case "manyToMany":
       return getManyToManyPoints(element);
+    case "grid":
+      return getGridOutlinePoints(element);
   }
 };
 

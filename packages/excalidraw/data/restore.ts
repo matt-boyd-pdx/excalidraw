@@ -39,7 +39,11 @@ import {
   isNonDeletedElement,
   isBindableElement,
 } from "@excalidraw/element";
-import { normalizeManyToManyCounts } from "@excalidraw/element";
+import {
+  normalizeManyToManyCounts,
+  normalizeGridDimensions,
+  normalizeGridSpacing,
+} from "@excalidraw/element";
 import { normalizeFixedPoint } from "@excalidraw/element";
 import {
   updateElbowArrowPoints,
@@ -220,6 +224,7 @@ export const AllowedExcalidrawActiveTools: Record<
   star: true,
   polygon: true,
   manyToMany: true,
+  grid: true,
   line: true,
   image: true,
   arrow: true,
@@ -801,6 +806,11 @@ export const restoreElement = (
                 : null;
             })
           : undefined,
+      });
+    case "grid":
+      return restoreElementWithProperties(element, {
+        gridDimensions: normalizeGridDimensions(element.gridDimensions),
+        gridSpacing: normalizeGridSpacing(element.gridSpacing),
       });
     case "magicframe":
     case "frame":

@@ -481,6 +481,7 @@ export const intersectElementWithLineSegment = (
     case "selection":
     case "magicframe":
     case "manyToMany":
+    case "grid":
       return intersectRectanguloidWithLineSegment(
         element,
         elementsMap,

@@ -8,7 +8,12 @@ import {
   LinearElementEditor,
   newElementWith,
   newLinearElement,
+  newElement,
+  getGridCells,
+  syncInvalidIndices,
 } from "@excalidraw/element";
+
+import { randomId } from "@excalidraw/common";
 
 import { pointFrom, type LocalPoint } from "@excalidraw/math";
 
@@ -102,16 +107,67 @@ export const actionConvertToPolygon = register({
       }
     }
 
-    const convertedElements = elements.map((element) => {
+    const selectedElementIds = {
+      ...appState.selectedElementIds,
+    };
+    const selectedGroupIds = {
+      ...appState.selectedGroupIds,
+    };
+    const convertedElements = (
+      elements as readonly ExcalidrawElement[]
+    ).flatMap((element) => {
       const boundTextPosition = boundTextPositions.get(element.id);
       if (boundTextPosition) {
-        return newElementWith(element, boundTextPosition);
+        return [newElementWith(element, boundTextPosition)];
       }
       if (
         !appState.selectedElementIds[element.id] ||
         !isConvertibleToPolygon(element)
       ) {
-        return element;
+        return [element];
+      }
+
+      if (element.type === "grid") {
+        const gridGroupId = randomId();
+        const centerX = element.x + element.width / 2;
+        const centerY = element.y + element.height / 2;
+        const cos = Math.cos(element.angle);
+        const sin = Math.sin(element.angle);
+        const cells = getGridCells(element).map((cell, index) => {
+          const localCenterX = cell.x + cell.width / 2;
+          const localCenterY = cell.y + cell.height / 2;
+          const deltaX = localCenterX - element.width / 2;
+          const deltaY = localCenterY - element.height / 2;
+          const cellElement = newElement({
+            type: "rectangle",
+            x: centerX + deltaX * cos - deltaY * sin - cell.width / 2,
+            y: centerY + deltaX * sin + deltaY * cos - cell.height / 2,
+            width: cell.width,
+            height: cell.height,
+            angle: element.angle,
+            strokeColor: element.strokeColor,
+            backgroundColor: element.backgroundColor,
+            fillStyle: element.fillStyle,
+            strokeWidth: element.strokeWidth,
+            strokeStyle: element.strokeStyle,
+            roughness: element.roughness,
+            opacity: element.opacity,
+            roundness: element.roundness,
+            groupIds: [gridGroupId, ...element.groupIds],
+            frameId: element.frameId,
+            boundElements: index === 0 ? element.boundElements : null,
+            link: element.link,
+            locked: element.locked,
+            customData: element.customData,
+          });
+          return index === 0 ? { ...cellElement, id: element.id } : cellElement;
+        });
+        delete selectedElementIds[element.id];
+        cells.forEach((cell) => {
+          selectedElementIds[cell.id] = true;
+        });
+        selectedGroupIds[gridGroupId] = true;
+        return cells;
       }
 
       const outline = getElementOutline(element);
@@ -135,13 +191,15 @@ export const actionConvertToPolygon = register({
           ),
         }),
       );
-      return convertedElement;
+      return [convertedElement];
     });
 
     return {
-      elements: convertedElements,
+      elements: syncInvalidIndices(convertedElements),
       appState: {
         ...appState,
+        selectedElementIds,
+        selectedGroupIds,
         selectedLinearElement: null,
       },
       captureUpdate: CaptureUpdateAction.IMMEDIATELY,

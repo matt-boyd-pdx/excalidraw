@@ -179,7 +179,8 @@ const renderElementToSvg = (
       addToRoot(g || node, element);
       break;
     }
-    case "manyToMany": {
+    case "manyToMany":
+    case "grid": {
       const nodes = ShapeCache.generateElementShape(element, renderConfig).map(
         (shape) =>
           roughSVGDrawWithPrecision(rsvg, shape, MAX_DECIMALS_FOR_SVG_EXPORT),

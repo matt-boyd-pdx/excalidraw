@@ -9,6 +9,7 @@ import {
   StarIcon,
   SmartPolygonIcon,
   ManyToManyIcon,
+  GridIcon,
   ArrowIcon,
   LineIcon,
   FreedrawIcon,
@@ -92,6 +93,14 @@ export const SHAPES = [
     key: null,
     numericKey: null,
     fillable: false,
+    toolbar: false,
+  },
+  {
+    icon: GridIcon,
+    value: "grid",
+    key: null,
+    numericKey: null,
+    fillable: true,
     toolbar: false,
   },
   {

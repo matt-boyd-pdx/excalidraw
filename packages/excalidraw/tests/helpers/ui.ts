@@ -451,7 +451,8 @@ export class UI {
     if (
       toolName === "star" ||
       toolName === "polygon" ||
-      toolName === "manyToMany"
+      toolName === "manyToMany" ||
+      toolName === "grid"
     ) {
       fireEvent.pointerDown(
         GlobalTestState.renderResult.getByToolName("pathArrow"),

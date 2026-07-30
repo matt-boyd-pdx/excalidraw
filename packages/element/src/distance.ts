@@ -43,6 +43,7 @@ export const distanceToElement = (
     case "frame":
     case "magicframe":
     case "manyToMany":
+    case "grid":
       return distanceToRectanguloidElement(element, elementsMap, p);
     case "diamond":
       return distanceToDiamondElement(element, elementsMap, p);

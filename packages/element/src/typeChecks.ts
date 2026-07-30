@@ -40,7 +40,8 @@ export const isSmartShapeElement = <T extends ExcalidrawElement>(
   (element.type === "pathArrow" ||
     element.type === "star" ||
     element.type === "polygon" ||
-    element.type === "manyToMany");
+    element.type === "manyToMany" ||
+    element.type === "grid");
 
 export const isInitializedImageElement = <T extends ExcalidrawElement>(
   element: T | null,
@@ -210,6 +211,7 @@ export const isBindableElement = <T extends ExcalidrawElement>(
       element.type === "pathArrow" ||
       element.type === "star" ||
       element.type === "polygon" ||
+      element.type === "grid" ||
       (isLineElement(element) && element.polygon) ||
       element.type === "image" ||
       element.type === "iframe" ||
@@ -232,6 +234,7 @@ export const isRectanguloidElement = <T extends ExcalidrawElement>(
       element.type === "embeddable" ||
       element.type === "frame" ||
       element.type === "magicframe" ||
+      element.type === "grid" ||
       (element.type === "text" && !element.containerId))
   );
 };
@@ -250,6 +253,7 @@ export const isRectangularElement = <T extends ExcalidrawElement>(
       element.type === "embeddable" ||
       element.type === "frame" ||
       element.type === "magicframe" ||
+      element.type === "grid" ||
       element.type === "freedraw")
   );
 };
@@ -289,6 +293,7 @@ export const isExcalidrawElement = (
     case "star":
     case "polygon":
     case "manyToMany":
+    case "grid":
     case "arrow":
     case "freedraw":
     case "line":
@@ -440,6 +445,7 @@ export const isEligibleFrameChildType = (type: ElementOrToolType) => {
     case "star":
     case "polygon":
     case "manyToMany":
+    case "grid":
     case "arrow":
     case "line":
     case "freedraw":

@@ -28,6 +28,7 @@ import {
   normalizeStarPointSize,
 } from "./bounds";
 import { normalizeManyToManyCounts } from "./manyToMany";
+import { normalizeGridDimensions, normalizeGridSpacing } from "./grid";
 import { newElementWith } from "./mutateElement";
 import { getBoundTextMaxWidth } from "./textElement";
 import { normalizeText, measureText } from "./textMeasurements";
@@ -58,6 +59,7 @@ import type {
   ExcalidrawStarElement,
   ExcalidrawPathArrowElement,
   ExcalidrawManyToManyElement,
+  ExcalidrawGridElement,
 } from "./types";
 
 export type ElementConstructorOpts = MarkOptional<
@@ -179,7 +181,8 @@ export const newElement = (
         ExcalidrawManyToManyElement,
         "groupCounts" | "pointPositions" | "pointBindings"
       >
-    >,
+    > &
+    Partial<Pick<ExcalidrawGridElement, "gridDimensions" | "gridSpacing">>,
 ): NonDeleted<ExcalidrawGenericElement> => {
   const element = _newElementBase<ExcalidrawGenericElement>(opts.type, opts);
 
@@ -204,6 +207,14 @@ export const newElement = (
       groupCounts: normalizeManyToManyCounts(opts.groupCounts),
       pointPositions: opts.pointPositions,
       pointBindings: opts.pointBindings,
+    } as NonDeleted<ExcalidrawGenericElement>;
+  }
+
+  if (opts.type === "grid") {
+    return {
+      ...element,
+      gridDimensions: normalizeGridDimensions(opts.gridDimensions),
+      gridSpacing: normalizeGridSpacing(opts.gridSpacing),
     } as NonDeleted<ExcalidrawGenericElement>;
   }
 

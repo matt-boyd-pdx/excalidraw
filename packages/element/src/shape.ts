@@ -69,6 +69,7 @@ import {
 } from "./bounds";
 import { shouldTestInside } from "./collision";
 import { getManyToManyEdges } from "./manyToMany";
+import { getGridCells } from "./grid";
 
 import type {
   ExcalidrawElement,
@@ -237,6 +238,7 @@ export const generateRoughOptions = (
     case "star":
     case "polygon":
     case "manyToMany":
+    case "grid":
     case "ellipse": {
       options.fillStyle = element.fillStyle;
       options.fill = isTransparent(element.backgroundColor)
@@ -1036,6 +1038,12 @@ const _generateElementShape = (
         }),
       );
     }
+    case "grid": {
+      const options = generateRoughOptions(element, false, isDarkMode);
+      return getGridCells(element).map((cell) =>
+        generator.rectangle(cell.x, cell.y, cell.width, cell.height, options),
+      );
+    }
     case "ellipse": {
       const shape: ElementShapes[typeof element.type] = generator.ellipse(
         element.width / 2,
@@ -1275,6 +1283,7 @@ export const getElementShape = <Point extends GlobalPoint | LocalPoint>(
     case "text":
     case "selection":
     case "manyToMany":
+    case "grid":
       return getPolygonShape(
         element as Extract<ExcalidrawElement, { type: "rectangle" }>,
       );

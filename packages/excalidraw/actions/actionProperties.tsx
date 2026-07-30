@@ -53,6 +53,9 @@ import {
   reconcileManyToManyPointPositions,
   reconcileManyToManyPointValues,
   fitManyToManyElementToPoints,
+  gridDimensionsToAttribute,
+  normalizeGridDimensions,
+  normalizeGridSpacing,
 } from "@excalidraw/element";
 
 import {
@@ -891,6 +894,8 @@ type SmartShapeProperties = {
   sides?: number;
   pathArrowRadius?: number;
   groupCounts?: string;
+  gridDimensions?: string;
+  gridSpacing?: number;
 };
 
 const smartShapeRatioToPercent = (value: number) => Math.round(value * 100);
@@ -962,11 +967,32 @@ export const actionChangeSmartShapeProperties = register<SmartShapeProperties>({
               ),
             });
           }
+          case "grid":
+            return newElementWith(el, {
+              gridDimensions:
+                value.gridDimensions === undefined
+                  ? el.gridDimensions
+                  : normalizeGridDimensions(value.gridDimensions),
+              gridSpacing:
+                value.gridSpacing === undefined
+                  ? el.gridSpacing
+                  : normalizeGridSpacing(value.gridSpacing),
+            });
           default:
             return el;
         }
       }),
-      appState,
+      appState: {
+        ...appState,
+        currentItemGridDimensions:
+          value.gridDimensions === undefined
+            ? appState.currentItemGridDimensions
+            : normalizeGridDimensions(value.gridDimensions),
+        currentItemGridSpacing:
+          value.gridSpacing === undefined
+            ? appState.currentItemGridSpacing
+            : normalizeGridSpacing(value.gridSpacing),
+      },
       captureUpdate: CaptureUpdateAction.IMMEDIATELY,
     };
   },
@@ -1043,6 +1069,38 @@ export const actionChangeSmartShapeProperties = register<SmartShapeProperties>({
       (element) => element.type === "manyToMany",
       (hasSelection) => (hasSelection ? null : "2,3"),
     );
+    const gridDimensions = getFormValue(
+      elements,
+      app,
+      (element) =>
+        gridDimensionsToAttribute(
+          (
+            element as ExcalidrawSmartShapeElement & {
+              type: "grid";
+            }
+          ).gridDimensions,
+        ),
+      (element) => element.type === "grid",
+      (hasSelection) =>
+        hasSelection
+          ? null
+          : gridDimensionsToAttribute(app.state.currentItemGridDimensions),
+    );
+    const gridSpacing = getFormValue(
+      elements,
+      app,
+      (element) =>
+        normalizeGridSpacing(
+          (
+            element as ExcalidrawSmartShapeElement & {
+              type: "grid";
+            }
+          ).gridSpacing,
+        ),
+      (element) => element.type === "grid",
+      (hasSelection) =>
+        hasSelection ? null : app.state.currentItemGridSpacing,
+    );
 
     return (
       <fieldset>
@@ -1105,6 +1163,21 @@ export const actionChangeSmartShapeProperties = register<SmartShapeProperties>({
             onCommit={(value) => updateData({ groupCounts: value })}
           />
         )}
+        {smartShapeType === "grid" && (
+          <>
+            <GridDimensionsInput
+              value={
+                gridDimensions ??
+                gridDimensionsToAttribute(app.state.currentItemGridDimensions)
+              }
+              onCommit={(value) => updateData({ gridDimensions: value })}
+            />
+            <GridSpacingInput
+              value={gridSpacing ?? app.state.currentItemGridSpacing}
+              onCommit={(value) => updateData({ gridSpacing: value })}
+            />
+          </>
+        )}
       </fieldset>
     );
   },
@@ -1130,6 +1203,74 @@ const ManyToManyGroupsInput = ({
       <input
         data-testid="manyToManyGroups"
         aria-label={t("labels.manyToManyGroups")}
+        value={draft}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={commit}
+        onKeyDown={(event) => {
+          if (event.key === KEYS.ENTER) {
+            commit();
+          }
+        }}
+      />
+    </label>
+  );
+};
+
+const GridDimensionsInput = ({
+  value,
+  onCommit,
+}: {
+  value: string;
+  onCommit: (value: string) => void;
+}) => {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => setDraft(value), [value]);
+  const commit = () => {
+    const next = gridDimensionsToAttribute(draft);
+    setDraft(next);
+    onCommit(next);
+  };
+  return (
+    <label>
+      {t("labels.gridDimensions")}
+      <input
+        data-testid="gridDimensions"
+        aria-label={t("labels.gridDimensions")}
+        value={draft}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={commit}
+        onKeyDown={(event) => {
+          if (event.key === KEYS.ENTER) {
+            commit();
+          }
+        }}
+      />
+    </label>
+  );
+};
+
+const GridSpacingInput = ({
+  value,
+  onCommit,
+}: {
+  value: number;
+  onCommit: (value: number) => void;
+}) => {
+  const [draft, setDraft] = useState(`${value}`);
+  useEffect(() => setDraft(`${value}`), [value]);
+  const commit = () => {
+    const next = normalizeGridSpacing(draft);
+    setDraft(`${next}`);
+    onCommit(next);
+  };
+  return (
+    <label>
+      {t("labels.gridSpacing")}
+      <input
+        type="number"
+        min={0}
+        data-testid="gridSpacing"
+        aria-label={t("labels.gridSpacing")}
         value={draft}
         onChange={(event) => setDraft(event.target.value)}
         onBlur={commit}
