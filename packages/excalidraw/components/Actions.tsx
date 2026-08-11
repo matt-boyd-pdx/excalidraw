@@ -82,6 +82,11 @@ import {
   adjustmentsIcon,
   DotsHorizontalIcon,
   SelectionIcon,
+  BlockArrowIcon,
+  StarIcon,
+  SmartPolygonIcon,
+  ManyToManyIcon,
+  GridIcon,
   pencilIcon,
 } from "./icons";
 
@@ -92,6 +97,7 @@ import type {
   AppProps,
   UIAppState,
   AppState,
+  ToolType,
 } from "../types";
 import type { ActionManager } from "../actions/manager";
 
@@ -183,6 +189,15 @@ export const SelectedShapeActions = ({
     targetElements.length === 1 &&
     isImageElement(targetElements[0]);
 
+  const hasSmartShapeSelection = targetElements.some(
+    (element) =>
+      element.type === "pathArrow" ||
+      element.type === "star" ||
+      element.type === "polygon" ||
+      element.type === "manyToMany" ||
+      element.type === "grid",
+  );
+
   const showAlignActions =
     !isSingleElementBoundContainer && alignActionsPredicate(appState, app);
 
@@ -217,6 +232,10 @@ export const SelectedShapeActions = ({
         targetElements.some((element) => canChangeRoundness(element.type))) && (
         <>{renderAction("changeRoundness")}</>
       )}
+
+      {hasSmartShapeSelection && renderAction("changeSmartShapeProperties")}
+      {renderAction("convertToPolygon")}
+      {renderAction("mergePolygons")}
 
       {(toolIsArrow(appState.activeTool.type) ||
         targetElements.some((element) => toolIsArrow(element.type))) && (
@@ -335,6 +354,14 @@ const CombinedShapeProperties = ({
       (element) =>
         hasBackground(element.type) && !isTransparent(element.backgroundColor),
     );
+  const hasSmartShapeSelection = targetElements.some(
+    (element) =>
+      element.type === "pathArrow" ||
+      element.type === "star" ||
+      element.type === "polygon" ||
+      element.type === "manyToMany" ||
+      element.type === "grid",
+  );
 
   const shouldShowCombinedProperties =
     targetElements.length > 0 ||
@@ -419,6 +446,10 @@ const CombinedShapeProperties = ({
                   canChangeRoundness(element.type),
                 )) &&
                 renderAction("changeRoundness")}
+              {hasSmartShapeSelection &&
+                renderAction("changeSmartShapeProperties")}
+              {renderAction("convertToPolygon")}
+              {renderAction("mergePolygons")}
               {renderAction("changeOpacity")}
             </div>
           </PropertiesPopover>
@@ -1091,6 +1122,34 @@ export const ShapesSwitcher = ({
     },
   ] as const;
 
+  const SMART_SHAPE_TOOLS = [
+    {
+      type: "pathArrow",
+      icon: BlockArrowIcon,
+      title: capitalizeString(t("toolBar.pathArrow")),
+    },
+    {
+      type: "star",
+      icon: StarIcon,
+      title: capitalizeString(t("toolBar.star")),
+    },
+    {
+      type: "polygon",
+      icon: SmartPolygonIcon,
+      title: capitalizeString(t("toolBar.polygon")),
+    },
+    {
+      type: "manyToMany",
+      icon: ManyToManyIcon,
+      title: capitalizeString(t("toolBar.manyToMany")),
+    },
+    {
+      type: "grid",
+      icon: GridIcon,
+      title: capitalizeString(t("toolBar.grid")),
+    },
+  ] as const;
+
   const frameToolSelected = activeTool.type === "frame";
   const laserToolSelected = activeTool.type === "laser";
   const lassoToolSelected =
@@ -1121,9 +1180,10 @@ export const ShapesSwitcher = ({
           const label = t(`toolBar.${value}`);
           const letter =
             key && capitalizeString(typeof key === "string" ? key : key[0]);
-          const shortcut = letter
-            ? `${letter} ${t("helpDialog.or")} ${numericKey}`
-            : `${numericKey}`;
+          const shortcut =
+            letter && numericKey
+              ? `${letter} ${t("helpDialog.or")} ${numericKey}`
+              : letter || numericKey || "";
           const keybindingLabel =
             value === "hand" ? undefined : numericKey || letter;
 
@@ -1158,6 +1218,29 @@ export const ShapesSwitcher = ({
                   ) || SELECTION_TOOLS[0]
                 }
                 fillable={activeTool.type === "selection"}
+              />
+            );
+          }
+
+          if (value === "pathArrow") {
+            const displayedOption =
+              SMART_SHAPE_TOOLS.find((tool) => tool.type === activeTool.type) ||
+              SMART_SHAPE_TOOLS[0];
+            return (
+              <ToolPopover
+                key="smart-shapes-popover"
+                app={app}
+                options={SMART_SHAPE_TOOLS}
+                activeTool={activeTool}
+                defaultOption={displayedOption.type}
+                namePrefix="smartShapeType"
+                title={capitalizeString(t("toolBar.smartShapes"))}
+                data-testid="toolbar-pathArrow"
+                onToolChange={(type) =>
+                  app.setActiveTool({ type: type as ToolType })
+                }
+                displayedOption={displayedOption}
+                fillable
               />
             );
           }

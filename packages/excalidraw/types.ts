@@ -149,6 +149,11 @@ export type ToolType =
   | "rectangle"
   | "diamond"
   | "ellipse"
+  | "pathArrow"
+  | "star"
+  | "polygon"
+  | "manyToMany"
+  | "grid"
   | "arrow"
   | "line"
   | "freedraw"
@@ -414,6 +419,8 @@ export interface AppState {
   currentHoveredFontFamily: FontFamilyValues | null;
   currentItemRoundness: StrokeRoundness;
   currentItemArrowType: "sharp" | "round" | "elbow";
+  currentItemGridDimensions: readonly [number, number];
+  currentItemGridSpacing: number;
   viewBackgroundColor: string;
   scrollX: number;
   scrollY: number;

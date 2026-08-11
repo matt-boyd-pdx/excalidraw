@@ -29,7 +29,19 @@ import type {
   ExcalidrawLineElement,
   ExcalidrawFlowchartNodeElement,
   ExcalidrawLinearElementSubType,
+  ExcalidrawSmartShapeElement,
+  ExcalidrawPathArrowElement,
 } from "./types";
+
+export const isSmartShapeElement = <T extends ExcalidrawElement>(
+  element: T | null | undefined,
+): element is T & ExcalidrawSmartShapeElement =>
+  !!element &&
+  (element.type === "pathArrow" ||
+    element.type === "star" ||
+    element.type === "polygon" ||
+    element.type === "manyToMany" ||
+    element.type === "grid");
 
 export const isInitializedImageElement = <T extends ExcalidrawElement>(
   element: T | null,
@@ -153,9 +165,21 @@ export const isLinearElementType = (
   elementType: ElementOrToolType,
 ): boolean => {
   return (
-    elementType === "arrow" || elementType === "line" // || elementType === "freedraw"
+    elementType === "arrow" ||
+    elementType === "line" ||
+    elementType === "pathArrow" // || elementType === "freedraw"
   );
 };
+
+export const isPathArrowElement = <T extends ExcalidrawElement>(
+  element?: T | null,
+): element is T & ExcalidrawPathArrowElement =>
+  element != null && element.type === "pathArrow";
+
+export const isArrowLikeTextContainer = <T extends ExcalidrawElement>(
+  element?: T | null,
+): element is T & (ExcalidrawArrowElement | ExcalidrawPathArrowElement) =>
+  isArrowElement(element) || isPathArrowElement(element);
 
 export const isBindingElement = <T extends ExcalidrawElement>(
   element?: T | null,
@@ -184,6 +208,11 @@ export const isBindableElement = <T extends ExcalidrawElement>(
     (element.type === "rectangle" ||
       element.type === "diamond" ||
       element.type === "ellipse" ||
+      element.type === "pathArrow" ||
+      element.type === "star" ||
+      element.type === "polygon" ||
+      element.type === "grid" ||
+      (isLineElement(element) && element.polygon) ||
       element.type === "image" ||
       element.type === "iframe" ||
       element.type === "embeddable" ||
@@ -205,6 +234,7 @@ export const isRectanguloidElement = <T extends ExcalidrawElement>(
       element.type === "embeddable" ||
       element.type === "frame" ||
       element.type === "magicframe" ||
+      element.type === "grid" ||
       (element.type === "text" && !element.containerId))
   );
 };
@@ -223,6 +253,7 @@ export const isRectangularElement = <T extends ExcalidrawElement>(
       element.type === "embeddable" ||
       element.type === "frame" ||
       element.type === "magicframe" ||
+      element.type === "grid" ||
       element.type === "freedraw")
   );
 };
@@ -237,7 +268,10 @@ export const isTextBindableContainer = <T extends ExcalidrawElement>(
     (element.type === "rectangle" ||
       element.type === "diamond" ||
       element.type === "ellipse" ||
-      isArrowElement(element))
+      element.type === "star" ||
+      element.type === "polygon" ||
+      (isLineElement(element) && element.polygon) ||
+      isArrowLikeTextContainer(element))
   );
 };
 
@@ -255,6 +289,11 @@ export const isExcalidrawElement = (
     case "iframe":
     case "embeddable":
     case "ellipse":
+    case "pathArrow":
+    case "star":
+    case "polygon":
+    case "manyToMany":
+    case "grid":
     case "arrow":
     case "freedraw":
     case "line":
@@ -359,6 +398,9 @@ export const getDefaultRoundnessTypeForElement = (
 export const getLinearElementSubType = (
   element: ExcalidrawLinearElement,
 ): ExcalidrawLinearElementSubType => {
+  if (isPathArrowElement(element)) {
+    return "pathArrow";
+  }
   if (isSharpArrow(element)) {
     return "sharpArrow";
   }
@@ -399,6 +441,11 @@ export const isEligibleFrameChildType = (type: ElementOrToolType) => {
     case "rectangle":
     case "diamond":
     case "ellipse":
+    case "pathArrow":
+    case "star":
+    case "polygon":
+    case "manyToMany":
+    case "grid":
     case "arrow":
     case "line":
     case "freedraw":

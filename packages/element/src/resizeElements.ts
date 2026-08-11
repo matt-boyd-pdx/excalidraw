@@ -49,7 +49,7 @@ import {
 } from "./textMeasurements";
 import { wrapText } from "./textWrapping";
 import {
-  isArrowElement,
+  isArrowLikeTextContainer,
   isBindingElement,
   isBoundToContainer,
   isElbowArrow,
@@ -57,6 +57,7 @@ import {
   isFreeDrawElement,
   isImageElement,
   isLinearElement,
+  isLineElement,
   isTextElement,
 } from "./typeChecks";
 
@@ -226,6 +227,7 @@ const rotateSingleElement = (
     angle = normalizeRadians(angle as Radians);
   }
   const boundTextElementId = getBoundTextElementId(element);
+  const rotationDelta = (angle - element.angle) as Radians;
 
   let update: ElementUpdate<NonDeletedExcalidrawElement> = {
     angle,
@@ -250,17 +252,38 @@ const rotateSingleElement = (
     const textElement =
       scene.getElement<ExcalidrawTextElementWithContainer>(boundTextElementId);
 
-    if (textElement && !isArrowElement(element)) {
-      const { x, y } = computeBoundTextPosition(
-        element,
-        textElement,
-        scene.getNonDeletedElementsMap(),
-      );
-      scene.mutateElement(textElement, {
-        angle,
-        x,
-        y,
-      });
+    if (
+      textElement &&
+      (!isArrowLikeTextContainer(element) || element.type === "pathArrow")
+    ) {
+      if (isLineElement(element) && element.polygon) {
+        const textCenter = pointRotateRads(
+          pointFrom(
+            textElement.x + textElement.width / 2,
+            textElement.y + textElement.height / 2,
+          ),
+          pointFrom(cx, cy),
+          rotationDelta,
+        );
+        scene.mutateElement(textElement, {
+          angle: normalizeRadians(
+            (textElement.angle + rotationDelta) as Radians,
+          ),
+          x: textCenter[0] - textElement.width / 2,
+          y: textCenter[1] - textElement.height / 2,
+        });
+      } else {
+        const { x, y } = computeBoundTextPosition(
+          element,
+          textElement,
+          scene.getNonDeletedElementsMap(),
+        );
+        scene.mutateElement(textElement, {
+          angle,
+          x,
+          y,
+        });
+      }
     }
   }
 };
@@ -431,10 +454,13 @@ const rotateMultipleElements = (
       const cy = (y1 + y2) / 2;
       const origAngle =
         originalElements.get(element.id)?.angle ?? element.angle;
+      const rotationDelta = (centerAngle +
+        origAngle -
+        element.angle) as Radians;
       const [rotatedCX, rotatedCY] = pointRotateRads(
         pointFrom(cx, cy),
         pointFrom(centerX, centerY),
-        (centerAngle + origAngle - element.angle) as Radians,
+        rotationDelta,
       );
 
       const updates = isElbowArrow(element)
@@ -468,18 +494,39 @@ const rotateMultipleElements = (
       }
 
       const boundText = getBoundTextElement(element, elementsMap);
-      if (boundText && !isArrowElement(element)) {
-        const { x, y } = computeBoundTextPosition(
-          element,
-          boundText,
-          elementsMap,
-        );
+      if (
+        boundText &&
+        (!isArrowLikeTextContainer(element) || element.type === "pathArrow")
+      ) {
+        if (isLineElement(element) && element.polygon) {
+          const textCenter = pointRotateRads(
+            pointFrom(
+              boundText.x + boundText.width / 2,
+              boundText.y + boundText.height / 2,
+            ),
+            pointFrom(centerX, centerY),
+            rotationDelta,
+          );
+          scene.mutateElement(boundText, {
+            x: textCenter[0] - boundText.width / 2,
+            y: textCenter[1] - boundText.height / 2,
+            angle: normalizeRadians(
+              (boundText.angle + rotationDelta) as Radians,
+            ),
+          });
+        } else {
+          const { x, y } = computeBoundTextPosition(
+            element,
+            boundText,
+            elementsMap,
+          );
 
-        scene.mutateElement(boundText, {
-          x,
-          y,
-          angle: normalizeRadians((centerAngle + origAngle) as Radians),
-        });
+          scene.mutateElement(boundText, {
+            x,
+            y,
+            angle: normalizeRadians((centerAngle + origAngle) as Radians),
+          });
+        }
       }
     }
   }
@@ -860,7 +907,7 @@ export const resizeSingleElement = (
   }
 
   if (
-    isArrowElement(latestElement) &&
+    isArrowLikeTextContainer(latestElement) &&
     boundTextElement &&
     shouldMaintainAspectRatio
   ) {

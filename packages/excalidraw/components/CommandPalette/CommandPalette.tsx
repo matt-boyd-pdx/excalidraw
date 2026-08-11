@@ -335,6 +335,8 @@ function CommandPaletteInner({
         actionManager.actions.toggleLinearEditor,
         actionManager.actions.cropEditor,
         actionManager.actions.togglePolygon,
+        actionManager.actions.convertToPolygon,
+        actionManager.actions.mergePolygons,
         actionLink,
         actionCopyElementLink,
         actionLinkToElement,

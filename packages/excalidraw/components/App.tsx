@@ -138,6 +138,7 @@ import {
   deepCopyElement,
   duplicateElements,
   hasBoundTextElement,
+  isArrowLikeTextContainer,
   isArrowElement,
   isBindingElement,
   isBindingElementType,
@@ -262,6 +263,15 @@ import {
   isEligibleFrameChildType,
   getBindingStrategyForDraggingBindingElementEndpoints,
   isNonDeletedElement,
+  getSmartArrowHeadControls,
+  getPolygonTextMoveHandle,
+  type SmartArrowHeadControl,
+  getManyToManyPoints,
+  getManyToManyNormalizedPoints,
+  elementCenterPoint,
+  normalizeFixedPoint,
+  fitManyToManyElementToPoints,
+  getGlobalFixedPointForBindableElement,
 } from "@excalidraw/element";
 
 import type { GlobalPoint, LocalPoint, Radians } from "@excalidraw/math";
@@ -659,6 +669,361 @@ class App extends React.Component<AppProps, AppState> {
   private stylesPanelMode: StylesPanelMode = deriveStylesPanelMode(
     editorInterfaceContextInitialValue,
   );
+
+  private smartArrowHandleDrag: {
+    elementId: ExcalidrawElement["id"];
+    handle: "tip" | "headWidth" | "bodyWidth";
+    control: SmartArrowHeadControl;
+    oppositeControl: SmartArrowHeadControl | null;
+    originLocal: LocalPoint;
+  } | null = null;
+
+  private manyToManyPointDrag: {
+    elementId: ExcalidrawElement["id"];
+    pointIndex: number;
+  } | null = null;
+
+  private polygonTextHandleDrag: {
+    textId: ExcalidrawElement["id"];
+    originPointer: GlobalPoint;
+    originTextX: number;
+    originTextY: number;
+  } | null = null;
+
+  private getPolygonTextHandleAtPoint = (
+    element: NonDeletedExcalidrawElement,
+    point: { x: number; y: number },
+  ) => {
+    if (!isLineElement(element) || !element.polygon || element.locked) {
+      return null;
+    }
+    const textElement = getBoundTextElement(
+      element,
+      this.scene.getNonDeletedElementsMap(),
+    );
+    if (!textElement || textElement.locked) {
+      return null;
+    }
+    const { handle } = getPolygonTextMoveHandle(
+      textElement,
+      this.state.zoom.value,
+    );
+    if (
+      pointDistance(pointFrom<GlobalPoint>(point.x, point.y), handle) >
+      8 / this.state.zoom.value
+    ) {
+      return null;
+    }
+    return { textElement };
+  };
+
+  private dragPolygonTextHandle = (point: { x: number; y: number }) => {
+    const drag = this.polygonTextHandleDrag;
+    if (!drag) {
+      return false;
+    }
+    const textElement = this.scene.getNonDeletedElementsMap().get(drag.textId);
+    if (!textElement || !isTextElement(textElement)) {
+      return false;
+    }
+    this.scene.mutateElement(textElement, {
+      x: drag.originTextX + point.x - drag.originPointer[0],
+      y: drag.originTextY + point.y - drag.originPointer[1],
+    });
+    return true;
+  };
+
+  private scenePointToElementLocal = (
+    element: ExcalidrawElement,
+    point: { x: number; y: number },
+  ): LocalPoint => {
+    const [, , , , cx, cy] = getElementAbsoluteCoords(
+      element,
+      this.scene.getNonDeletedElementsMap(),
+    );
+    const unrotated = pointRotateRads(
+      pointFrom<GlobalPoint>(point.x, point.y),
+      pointFrom<GlobalPoint>(cx, cy),
+      -element.angle as Radians,
+    );
+    return pointFrom<LocalPoint>(
+      unrotated[0] - element.x,
+      unrotated[1] - element.y,
+    );
+  };
+
+  private getSmartArrowHandleAtPoint = (
+    element: NonDeletedExcalidrawElement,
+    point: { x: number; y: number },
+  ) => {
+    if (element.type !== "pathArrow" || element.locked) {
+      return null;
+    }
+    const local = this.scenePointToElementLocal(element, point);
+    const hitRadius = 8 / this.state.zoom.value;
+    const handleTypes = ["headWidth", "bodyWidth"] as const;
+    const controls = getSmartArrowHeadControls(element);
+    for (const control of controls) {
+      for (const handle of handleTypes) {
+        if (pointDistance(local, control[handle]) <= hitRadius) {
+          return {
+            control,
+            handle,
+            local,
+            oppositeControl:
+              controls.find((candidate) => candidate.end !== control.end) ??
+              null,
+          };
+        }
+      }
+    }
+    return null;
+  };
+
+  private dragSmartArrowHandle = (
+    point: { x: number; y: number },
+    event: Pick<PointerEvent, "altKey">,
+  ) => {
+    const drag = this.smartArrowHandleDrag;
+    if (!drag) {
+      return false;
+    }
+    const element = this.scene.getNonDeletedElementsMap().get(drag.elementId);
+    if (!element || element.type !== "pathArrow") {
+      return false;
+    }
+    const local = this.scenePointToElementLocal(element, point);
+    const dx = local[0] - drag.originLocal[0];
+    const dy = local[1] - drag.originLocal[1];
+    const unit = (from: LocalPoint, to: LocalPoint) => {
+      const x = to[0] - from[0];
+      const y = to[1] - from[1];
+      const length = Math.hypot(x, y) || 1;
+      return [x / length, y / length] as const;
+    };
+    const dot = (direction: readonly [number, number]) =>
+      dx * direction[0] + dy * direction[1];
+    const baseDirection = unit(drag.control.tip, drag.control.baseCenter);
+    const headWidthDirection = unit(
+      drag.control.baseCenter,
+      drag.control.headWidth,
+    );
+    const bodyWidthDirection = unit(
+      drag.control.baseCenter,
+      drag.control.bodyWidth,
+    );
+    let desiredHeadLength = drag.control.headLengthValue;
+    let desiredHeadWidth = drag.control.headWidthValue;
+    let desiredBodyWidth = drag.control.bodyWidthValue;
+    const minimumDimension = 0.1;
+
+    if (drag.handle === "tip") {
+      desiredHeadLength = Math.max(0, desiredHeadLength - dot(baseDirection));
+    } else if (drag.handle === "headWidth") {
+      desiredHeadLength = Math.max(0, desiredHeadLength + dot(baseDirection));
+      desiredHeadWidth = Math.max(
+        desiredBodyWidth,
+        desiredHeadWidth + 2 * dot(headWidthDirection),
+      );
+    } else {
+      desiredHeadLength = Math.max(0, desiredHeadLength + dot(baseDirection));
+      desiredBodyWidth = Math.max(
+        minimumDimension,
+        desiredBodyWidth + 2 * dot(bodyWidthDirection),
+      );
+      desiredHeadWidth = Math.max(desiredHeadWidth, desiredBodyWidth);
+    }
+
+    const updates: {
+      headSize?: number;
+      headWidth?: number;
+      bodyWidth?: number;
+      startHeadLength?: number;
+      endHeadLength?: number;
+      startHeadWidth?: number;
+      endHeadWidth?: number;
+      pathBodyWidth?: number;
+    } = {};
+    if (drag.control.end === "start") {
+      updates.startHeadLength = desiredHeadLength;
+    } else {
+      updates.endHeadLength = desiredHeadLength;
+    }
+    if (drag.handle === "headWidth") {
+      if (drag.control.end === "start") {
+        updates.startHeadWidth = desiredHeadWidth;
+      } else {
+        updates.endHeadWidth = desiredHeadWidth;
+      }
+    }
+    if (drag.handle === "bodyWidth") {
+      updates.pathBodyWidth = desiredBodyWidth;
+    }
+    if (event.altKey && drag.oppositeControl) {
+      if (drag.control.end === "start") {
+        updates.endHeadLength = desiredHeadLength;
+        if (drag.handle === "headWidth") {
+          updates.endHeadWidth = desiredHeadWidth;
+        }
+      } else {
+        updates.startHeadLength = desiredHeadLength;
+        if (drag.handle === "headWidth") {
+          updates.startHeadWidth = desiredHeadWidth;
+        }
+      }
+    }
+    this.scene.mutateElement(element, updates as ElementUpdate<typeof element>);
+    return true;
+  };
+
+  private getManyToManyPointAtPoint = (
+    element: NonDeletedExcalidrawElement,
+    point: { x: number; y: number },
+  ) => {
+    if (element.type !== "manyToMany" || element.locked) {
+      return null;
+    }
+    const local = this.scenePointToElementLocal(element, point);
+    const hitRadius = 10 / this.state.zoom.value;
+    const points = getManyToManyPoints(element);
+    for (let pointIndex = points.length - 1; pointIndex >= 0; pointIndex--) {
+      if (pointDistance(local, points[pointIndex]) <= hitRadius) {
+        return { pointIndex };
+      }
+    }
+    return null;
+  };
+
+  private dragManyToManyPoint = (point: { x: number; y: number }) => {
+    const drag = this.manyToManyPointDrag;
+    if (!drag) {
+      return false;
+    }
+    const element = this.scene.getNonDeletedElementsMap().get(drag.elementId);
+    if (!element || element.type !== "manyToMany") {
+      return false;
+    }
+    const local = this.scenePointToElementLocal(element, point);
+    const positions = [...getManyToManyNormalizedPoints(element)];
+    positions[drag.pointIndex] = [
+      element.width ? local[0] / element.width : 0,
+      element.height ? local[1] / element.height : 0,
+    ];
+    this.scene.mutateElement(
+      element,
+      fitManyToManyElementToPoints(element, positions),
+    );
+
+    const elementsMap = this.scene.getNonDeletedElementsMap();
+    const target = getHoveredElementForBinding(
+      pointFrom<GlobalPoint>(point.x, point.y),
+      this.scene
+        .getNonDeletedElements()
+        .filter(
+          (candidate) =>
+            candidate.id !== element.id && isBindableElement(candidate),
+        ),
+      elementsMap,
+      maxBindingDistance_simple(this.state.zoom),
+    );
+    this.setState({
+      suggestedBinding: target ? { element: target } : null,
+    });
+    return true;
+  };
+
+  private commitManyToManyPointBinding = (point: { x: number; y: number }) => {
+    const drag = this.manyToManyPointDrag;
+    if (!drag) {
+      return;
+    }
+    const elementsMap = this.scene.getNonDeletedElementsMap();
+    const element = elementsMap.get(drag.elementId);
+    if (!element || element.type !== "manyToMany") {
+      return;
+    }
+    const oldBinding = element.pointBindings?.[drag.pointIndex] ?? null;
+    const candidates = this.scene
+      .getNonDeletedElements()
+      .filter(
+        (candidate) =>
+          candidate.id !== element.id && isBindableElement(candidate),
+      );
+    const target = getHoveredElementForBinding(
+      pointFrom<GlobalPoint>(point.x, point.y),
+      candidates,
+      elementsMap,
+      maxBindingDistance_simple(this.state.zoom),
+    );
+    const bindings = Array.from(
+      { length: getManyToManyPoints(element).length },
+      (_, index) => element.pointBindings?.[index] ?? null,
+    );
+
+    if (target) {
+      const targetCenter = elementCenterPoint(target, elementsMap);
+      const unrotated = pointRotateRads(
+        pointFrom<GlobalPoint>(point.x, point.y),
+        targetCenter,
+        -target.angle as Radians,
+      );
+      const binding = {
+        elementId: target.id,
+        fixedPoint: normalizeFixedPoint([
+          target.width ? (unrotated[0] - target.x) / target.width : 0.5,
+          target.height ? (unrotated[1] - target.y) / target.height : 0.5,
+        ]),
+        mode: "inside",
+      } as const;
+      bindings[drag.pointIndex] = binding;
+
+      const boundPoint = getGlobalFixedPointForBindableElement(
+        binding.fixedPoint,
+        target,
+        elementsMap,
+      );
+      const local = this.scenePointToElementLocal(element, {
+        x: boundPoint[0],
+        y: boundPoint[1],
+      });
+      const positions = [...getManyToManyNormalizedPoints(element)];
+      positions[drag.pointIndex] = [
+        local[0] / element.width,
+        local[1] / element.height,
+      ];
+      this.scene.mutateElement(element, {
+        ...fitManyToManyElementToPoints(element, positions),
+        pointBindings: bindings,
+      });
+
+      if (!target.boundElements?.some((bound) => bound.id === element.id)) {
+        this.scene.mutateElement(target, {
+          boundElements: [
+            ...(target.boundElements ?? []),
+            { id: element.id, type: "manyToMany" },
+          ],
+        });
+      }
+    } else {
+      bindings[drag.pointIndex] = null;
+      this.scene.mutateElement(element, { pointBindings: bindings });
+    }
+
+    if (
+      oldBinding &&
+      oldBinding.elementId !== target?.id &&
+      !bindings.some((binding) => binding?.elementId === oldBinding.elementId)
+    ) {
+      const oldTarget = elementsMap.get(oldBinding.elementId);
+      if (oldTarget && isBindableElement(oldTarget)) {
+        this.scene.mutateElement(oldTarget, {
+          boundElements: oldTarget.boundElements?.filter(
+            (bound) => bound.id !== element.id,
+          ),
+        });
+      }
+    }
+  };
 
   /**
    * Last-measured footprints of named viewport UI surfaces
@@ -6413,7 +6778,7 @@ class App extends React.Component<AppProps, AppState> {
         this.scene.getNonDeletedElementsMap(),
       );
       if (
-        isArrowElement(elements[index]) &&
+        isArrowLikeTextContainer(elements[index]) &&
         hitElementItself({
           point: pointFrom(x, y),
           element: elements[index],
@@ -6490,7 +6855,7 @@ class App extends React.Component<AppProps, AppState> {
       !existingTextElement &&
       shouldBindToContainer &&
       container &&
-      !isArrowElement(container)
+      !isArrowLikeTextContainer(container)
     ) {
       const fontString = {
         fontSize,
@@ -6579,7 +6944,7 @@ class App extends React.Component<AppProps, AppState> {
         groupIds: container?.groupIds ?? [],
         lineHeight,
         angle: container
-          ? isArrowElement(container)
+          ? isArrowLikeTextContainer(container)
             ? (0 as Radians)
             : container.angle
           : (0 as Radians),
@@ -6771,7 +7136,8 @@ class App extends React.Component<AppProps, AppState> {
 
       if (
         ((event[KEYS.CTRL_OR_CMD] && isSimpleArrow(selectedLinearElement)) ||
-          isLineElement(selectedLinearElement)) &&
+          isLineElement(selectedLinearElement) ||
+          selectedLinearElement.type === "pathArrow") &&
         (!this.state.selectedLinearElement?.isEditing ||
           this.state.selectedLinearElement.elementId !==
             selectedLinearElement.id)
@@ -6845,7 +7211,8 @@ class App extends React.Component<AppProps, AppState> {
         this.state.selectedLinearElement?.isEditing &&
         this.state.selectedLinearElement.elementId ===
           selectedLinearElement.id &&
-        isLineElement(selectedLinearElement)
+        (isLineElement(selectedLinearElement) ||
+          selectedLinearElement.type === "pathArrow")
       ) {
         return;
       }
@@ -8222,6 +8589,100 @@ class App extends React.Component<AppProps, AppState> {
       selectedElementsAreBeingDragged: false,
     });
 
+    if (selectedElements.length === 1) {
+      const polygonTextHit = this.getPolygonTextHandleAtPoint(
+        selectedElements[0],
+        pointerDownState.origin,
+      );
+      if (polygonTextHit) {
+        this.store.scheduleCapture();
+        this.polygonTextHandleDrag = {
+          textId: polygonTextHit.textElement.id,
+          originPointer: pointFrom<GlobalPoint>(
+            pointerDownState.origin.x,
+            pointerDownState.origin.y,
+          ),
+          originTextX: polygonTextHit.textElement.x,
+          originTextY: polygonTextHit.textElement.y,
+        };
+        pointerDownState.drag.blockDragging = true;
+        pointerDownState.hit.element = selectedElements[0];
+        pointerDownState.hit.allHitElements = [selectedElements[0]];
+
+        const onPointerMove =
+          this.onPointerMoveFromPointerDownHandler(pointerDownState);
+        const onPointerUp =
+          this.onPointerUpFromPointerDownHandler(pointerDownState);
+        this.missingPointerEventCleanupEmitter.once((_event) =>
+          onPointerUp(_event || event.nativeEvent),
+        );
+        window.addEventListener(EVENT.POINTER_MOVE, onPointerMove);
+        window.addEventListener(EVENT.POINTER_UP, onPointerUp);
+        pointerDownState.eventListeners.onMove = onPointerMove;
+        pointerDownState.eventListeners.onUp = onPointerUp;
+        return;
+      }
+
+      const hit = this.getSmartArrowHandleAtPoint(
+        selectedElements[0],
+        pointerDownState.origin,
+      );
+      if (hit) {
+        this.store.scheduleCapture();
+        this.smartArrowHandleDrag = {
+          elementId: selectedElements[0].id,
+          handle: hit.handle,
+          control: hit.control,
+          oppositeControl: hit.oppositeControl,
+          originLocal: hit.local,
+        };
+        pointerDownState.drag.blockDragging = true;
+        pointerDownState.hit.element = selectedElements[0];
+        pointerDownState.hit.allHitElements = [selectedElements[0]];
+
+        const onPointerMove =
+          this.onPointerMoveFromPointerDownHandler(pointerDownState);
+        const onPointerUp =
+          this.onPointerUpFromPointerDownHandler(pointerDownState);
+        this.missingPointerEventCleanupEmitter.once((_event) =>
+          onPointerUp(_event || event.nativeEvent),
+        );
+        window.addEventListener(EVENT.POINTER_MOVE, onPointerMove);
+        window.addEventListener(EVENT.POINTER_UP, onPointerUp);
+        pointerDownState.eventListeners.onMove = onPointerMove;
+        pointerDownState.eventListeners.onUp = onPointerUp;
+        return;
+      }
+
+      const manyToManyHit = this.getManyToManyPointAtPoint(
+        selectedElements[0],
+        pointerDownState.origin,
+      );
+      if (manyToManyHit) {
+        this.store.scheduleCapture();
+        this.manyToManyPointDrag = {
+          elementId: selectedElements[0].id,
+          pointIndex: manyToManyHit.pointIndex,
+        };
+        pointerDownState.drag.blockDragging = true;
+        pointerDownState.hit.element = selectedElements[0];
+        pointerDownState.hit.allHitElements = [selectedElements[0]];
+
+        const onPointerMove =
+          this.onPointerMoveFromPointerDownHandler(pointerDownState);
+        const onPointerUp =
+          this.onPointerUpFromPointerDownHandler(pointerDownState);
+        this.missingPointerEventCleanupEmitter.once((_event) =>
+          onPointerUp(_event || event.nativeEvent),
+        );
+        window.addEventListener(EVENT.POINTER_MOVE, onPointerMove);
+        window.addEventListener(EVENT.POINTER_UP, onPointerUp);
+        pointerDownState.eventListeners.onMove = onPointerMove;
+        pointerDownState.eventListeners.onUp = onPointerUp;
+        return;
+      }
+    }
+
     if (
       this.handleTextAutoResizeHandlePointerDown(
         selectedElements,
@@ -8377,7 +8838,8 @@ class App extends React.Component<AppProps, AppState> {
       this.handleTextOnPointerDown(event, pointerDownState);
     } else if (
       this.state.activeTool.type === "arrow" ||
-      this.state.activeTool.type === "line"
+      this.state.activeTool.type === "line" ||
+      this.state.activeTool.type === "pathArrow"
     ) {
       this.handleLinearElementOnPointerDown(
         event,
@@ -9727,6 +10189,10 @@ class App extends React.Component<AppProps, AppState> {
                 this.state.currentItemRoundness === "round"
                   ? { type: ROUNDNESS.PROPORTIONAL_RADIUS }
                   : null,
+              headSize: undefined,
+              bodyWidth: undefined,
+              startArrowhead: this.state.currentItemStartArrowhead,
+              endArrowhead: this.state.currentItemEndArrowhead,
               locked: false,
               frameId: topLayerFrame ? topLayerFrame.id : null,
             });
@@ -9838,14 +10304,12 @@ class App extends React.Component<AppProps, AppState> {
   };
 
   private getCurrentItemRoundness(
-    elementType:
-      | "selection"
-      | "rectangle"
-      | "diamond"
-      | "ellipse"
-      | "iframe"
-      | "embeddable",
+    elementType: ExcalidrawGenericElement["type"] | "iframe" | "embeddable",
   ) {
+    if (elementType === "star" || elementType === "polygon") {
+      return null;
+    }
+
     return this.state.currentItemRoundness === "round"
       ? {
           type: isUsingAdaptiveRadius(elementType)
@@ -9895,7 +10359,14 @@ class App extends React.Component<AppProps, AppState> {
     } as const;
 
     let element;
-    if (elementType === "embeddable") {
+    if (elementType === "grid") {
+      element = newElement({
+        type: "grid",
+        ...baseElementAttributes,
+        gridDimensions: this.state.currentItemGridDimensions,
+        gridSpacing: this.state.currentItemGridSpacing,
+      });
+    } else if (elementType === "embeddable") {
       element = newEmbeddableElement({
         type: "embeddable",
         ...baseElementAttributes,
@@ -10038,6 +10509,27 @@ class App extends React.Component<AppProps, AppState> {
         this.setState({
           activeLockedId: null,
         });
+      }
+
+      if (this.dragSmartArrowHandle(pointerCoords, event)) {
+        pointerDownState.drag.hasOccurred = true;
+        pointerDownState.lastCoords.x = pointerCoords.x;
+        pointerDownState.lastCoords.y = pointerCoords.y;
+        return;
+      }
+
+      if (this.dragManyToManyPoint(pointerCoords)) {
+        pointerDownState.drag.hasOccurred = true;
+        pointerDownState.lastCoords.x = pointerCoords.x;
+        pointerDownState.lastCoords.y = pointerCoords.y;
+        return;
+      }
+
+      if (this.dragPolygonTextHandle(pointerCoords)) {
+        pointerDownState.drag.hasOccurred = true;
+        pointerDownState.lastCoords.x = pointerCoords.x;
+        pointerDownState.lastCoords.y = pointerCoords.y;
+        return;
       }
 
       if (
@@ -10954,6 +11446,16 @@ class App extends React.Component<AppProps, AppState> {
     return withBatchedUpdates((childEvent: PointerEvent) => {
       const elementsMap = this.scene.getNonDeletedElementsMap();
 
+      if (this.manyToManyPointDrag) {
+        this.commitManyToManyPointBinding(
+          viewportCoordsToSceneCoords(childEvent, this.state),
+        );
+        this.setState({ suggestedBinding: null });
+      }
+      this.smartArrowHandleDrag = null;
+      this.manyToManyPointDrag = null;
+      this.polygonTextHandleDrag = null;
+
       this.removePointer(childEvent);
       pointerDownState.drag.blockDragging = false;
       if (pointerDownState.eventListeners.onMove) {
@@ -11368,6 +11870,19 @@ class App extends React.Component<AppProps, AppState> {
             isDragging: false,
           },
         );
+        if (newElement.type === "manyToMany") {
+          this.scene.mutateElement(
+            newElement,
+            fitManyToManyElementToPoints(
+              newElement,
+              getManyToManyNormalizedPoints(newElement),
+            ),
+            {
+              informMutation: false,
+              isDragging: false,
+            },
+          );
+        }
         // the above does not guarantee the scene to be rendered again, hence the trigger below
         this.scene.triggerUpdate();
       }

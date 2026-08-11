@@ -41,7 +41,7 @@ import { normalizeText } from "@excalidraw/element";
 import { wrapText } from "@excalidraw/element";
 import { getWrappedTextLines } from "@excalidraw/element";
 import {
-  isArrowElement,
+  isArrowLikeTextContainer,
   isBoundToContainer,
   isTextElement,
 } from "@excalidraw/element";
@@ -287,7 +287,7 @@ export const textWysiwyg = ({
       let maxHeight = updatedTextElement.height;
 
       if (container && updatedTextElement.containerId) {
-        if (isArrowElement(container)) {
+        if (isArrowLikeTextContainer(container)) {
           const boundTextCoords =
             LinearElementEditor.getBoundTextElementPosition(
               container,
@@ -325,7 +325,7 @@ export const textWysiwyg = ({
         );
 
         // autogrow container height if text exceeds
-        if (!isArrowElement(container) && height > maxHeight) {
+        if (!isArrowLikeTextContainer(container) && height > maxHeight) {
           const targetContainerHeight = computeContainerDimensionForBoundText(
             height,
             container.type,
@@ -337,7 +337,7 @@ export const textWysiwyg = ({
         } else if (
           // autoshrink container height until original container height
           // is reached when text is removed
-          !isArrowElement(container) &&
+          !isArrowLikeTextContainer(container) &&
           container.height > originalContainerData.height &&
           height < maxHeight
         ) {
@@ -815,7 +815,7 @@ export const textWysiwyg = ({
               id: element.id,
             }),
           });
-        } else if (isArrowElement(container)) {
+        } else if (isArrowLikeTextContainer(container)) {
           // updating an arrow label may change bounds, prevent stale cache:
           bumpVersion(container);
         }

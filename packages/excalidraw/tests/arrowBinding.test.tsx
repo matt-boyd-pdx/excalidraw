@@ -159,6 +159,72 @@ describe("Arrow binding – non-default case (bindingPreference: disabled)", () 
       });
     });
 
+    it.each([
+      ["pathArrow", 150, 150],
+      ["star", 300, 200],
+      ["polygon", 300, 200],
+    ] as const)(
+      "arrow startBinding can bind to a %s smart shape",
+      async (type, startX, startY) => {
+        API.setElements([
+          API.createElement({
+            type,
+            id: "smartShape",
+            x: 100,
+            y: 100,
+            width: 400,
+            height: 200,
+          }),
+        ]);
+
+        UI.clickTool("arrow");
+        mouse.down(startX, startY);
+        mouse.up(700, 200);
+
+        await waitFor(() => {
+          const arrow = h.elements.find(
+            (el): el is ExcalidrawArrowElement => el.type === "arrow",
+          );
+          expect(arrow).toBeDefined();
+          expect(arrow!.startBinding).not.toBeNull();
+          expect(arrow!.startBinding!.elementId).toBe("smartShape");
+        });
+      },
+    );
+
+    it("arrow startBinding can bind to a closed line shape", async () => {
+      API.setElements([
+        API.createElement({
+          type: "line",
+          id: "closedLine",
+          x: 100,
+          y: 100,
+          width: 200,
+          height: 150,
+          polygon: true,
+          points: [
+            pointFrom<LocalPoint>(0, 0),
+            pointFrom<LocalPoint>(200, 0),
+            pointFrom<LocalPoint>(200, 150),
+            pointFrom<LocalPoint>(0, 150),
+            pointFrom<LocalPoint>(0, 0),
+          ],
+        }),
+      ]);
+
+      UI.clickTool("arrow");
+      mouse.down(200, 175);
+      mouse.up(500, 175);
+
+      await waitFor(() => {
+        const arrow = h.elements.find(
+          (el): el is ExcalidrawArrowElement => el.type === "arrow",
+        );
+        expect(arrow).toBeDefined();
+        expect(arrow!.startBinding?.elementId).toBe("closedLine");
+      });
+    });
+
     it("arrow has no startBinding when binding is disabled", async () => {
       API.setElements([
         API.createElement({

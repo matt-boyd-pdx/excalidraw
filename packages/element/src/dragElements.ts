@@ -21,6 +21,7 @@ import { getPerfectElementSize } from "./sizeHelpers";
 import { getBoundTextElement } from "./textElement";
 import { getMinTextElementWidth } from "./textMeasurements";
 import {
+  isArrowLikeTextContainer,
   isArrowElement,
   isElbowArrow,
   isFrameLikeElement,
@@ -128,7 +129,7 @@ export const dragSelectedElements = (
         element,
         scene.getNonDeletedElementsMap(),
       );
-      if (textElement) {
+      if (textElement && !isArrowLikeTextContainer(element)) {
         updateElementCoords(
           pointerDownState,
           textElement,

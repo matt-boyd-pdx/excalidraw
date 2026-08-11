@@ -1,7 +1,9 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { simplify } from "points-on-curve";
 
 import {
   bumpVersion,
+  getSmartShapePoints,
   getLinearElementSubType,
   mutateElement,
   updateElbowArrowPoints,
@@ -11,10 +13,13 @@ import { pointFrom, pointRotateRads, type LocalPoint } from "@excalidraw/math";
 
 import {
   hasBoundTextElement,
+  isArrowLikeTextContainer,
   isArrowBoundToElement,
   isArrowElement,
   isElbowArrow,
+  isFreeDrawElement,
   isLinearElement,
+  isSmartShapeElement,
   isUsingAdaptiveRadius,
 } from "@excalidraw/element";
 
@@ -24,6 +29,7 @@ import {
 } from "@excalidraw/element";
 
 import {
+  computeBoundTextPosition,
   getBoundTextElement,
   getBoundTextMaxHeight,
   getBoundTextMaxWidth,
@@ -65,9 +71,11 @@ import type {
   ExcalidrawDiamondElement,
   ExcalidrawElement,
   ExcalidrawEllipseElement,
+  ExcalidrawFreeDrawElement,
   ExcalidrawLinearElement,
   ExcalidrawRectangleElement,
   ExcalidrawSelectionElement,
+  ExcalidrawSmartShapeElement,
   ExcalidrawTextContainer,
   ExcalidrawTextElementWithContainer,
   FixedSegment,
@@ -87,6 +95,8 @@ import {
   elbowArrowIcon,
   EllipseIcon,
   LineIcon,
+  BlockArrowIcon,
+  polygonIcon,
   RectangleIcon,
   roundArrowIcon,
   sharpArrowIcon,
@@ -103,6 +113,8 @@ type ExcalidrawConvertibleElement =
   | ExcalidrawRectangleElement
   | ExcalidrawDiamondElement
   | ExcalidrawEllipseElement
+  | ExcalidrawSmartShapeElement
+  | ExcalidrawFreeDrawElement
   | ExcalidrawLinearElement;
 
 // indicates order of switching
@@ -110,6 +122,7 @@ const GENERIC_TYPES = ["rectangle", "diamond", "ellipse"] as const;
 // indicates order of switching
 const LINEAR_TYPES = [
   "line",
+  "pathArrow",
   "sharpArrow",
   "curvedArrow",
   "elbowArrow",
@@ -151,6 +164,15 @@ const LINEAR_ELEMENT_CONVERSION_CACHE = new Map<
   CacheKey,
   ExcalidrawLinearElement
 >();
+
+const getOutlineSize = (points: readonly LocalPoint[]) => {
+  const xs = points.map((point) => point[0]);
+  const ys = points.map((point) => point[1]);
+  return {
+    width: Math.max(...xs) - Math.min(...xs),
+    height: Math.max(...ys) - Math.min(...ys),
+  };
+};
 
 const ConvertElementTypePopup = ({ app }: { app: App }) => {
   const selectedElements = app.scene.getSelectedElements(app.state);
@@ -206,6 +228,16 @@ const Panel = ({
       ? filterLinearConvertibleElements(elements)
       : [];
   }, [conversionType, elements]);
+  const smartShapeElements = useMemo(() => {
+    return conversionType === "smart"
+      ? filterSmartShapeConvertibleElements(elements)
+      : [];
+  }, [conversionType, elements]);
+  const freeDrawElements = useMemo(() => {
+    return conversionType === "freedraw"
+      ? filterFreeDrawConvertibleElements(elements)
+      : [];
+  }, [conversionType, elements]);
 
   const sameType =
     conversionType === "generic"
@@ -218,16 +250,23 @@ const Panel = ({
             getLinearElementSubType(element) ===
             getLinearElementSubType(linearElements[0]),
         )
-      : false;
+      : conversionType === "smart"
+      ? smartShapeElements.every(
+          (element) => element.type === smartShapeElements[0].type,
+        )
+      : conversionType === "freedraw";
 
   const [panelPosition, setPanelPosition] = useState({ x: 0, y: 0 });
   const positionRef = useRef("");
   const panelRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    const elements = [...genericElements, ...linearElements].sort((a, b) =>
-      a.id.localeCompare(b.id),
-    );
+    const elements = [
+      ...genericElements,
+      ...linearElements,
+      ...smartShapeElements,
+      ...freeDrawElements,
+    ].sort((a, b) => a.id.localeCompare(b.id));
     const newPositionRef = `
       ${app.state.scrollX}${app.state.scrollY}${app.state.offsetTop}${
       app.state.offsetLeft
@@ -262,7 +301,14 @@ const Panel = ({
     );
 
     setPanelPosition({ x, y });
-  }, [genericElements, linearElements, app.scene, app.state]);
+  }, [
+    genericElements,
+    linearElements,
+    smartShapeElements,
+    freeDrawElements,
+    app.scene,
+    app.state,
+  ]);
 
   useEffect(() => {
     for (const linearElement of linearElements) {
@@ -296,6 +342,11 @@ const Panel = ({
     conversionType === "linear"
       ? [
           ["line", LineIcon],
+          ["pathArrow", BlockArrowIcon],
+          ...(linearElements.length > 0 &&
+          linearElements.every((element) => element.type === "pathArrow")
+            ? ([["polygon", polygonIcon]] as [string, ReactNode][])
+            : []),
           ["sharpArrow", sharpArrowIcon],
           ["curvedArrow", roundArrowIcon],
           ["elbowArrow", elbowArrowIcon],
@@ -306,6 +357,10 @@ const Panel = ({
           ["diamond", DiamondIcon],
           ["ellipse", EllipseIcon],
         ]
+      : conversionType === "smart"
+      ? [["line", LineIcon]]
+      : conversionType === "freedraw"
+      ? [["line", LineIcon]]
       : [];
 
   return (
@@ -349,9 +404,7 @@ const Panel = ({
               }
               convertElementTypes(app, {
                 conversionType,
-                nextType: type as
-                  | ConvertibleGenericTypes
-                  | ConvertibleLinearTypes,
+                nextType: type as ConvertibleTypes | "polygon",
               });
               panelRef.current?.focus();
             }}
@@ -408,7 +461,7 @@ export const adjustBoundTextSize = (
   redrawTextBoundingBox(boundText, container, scene);
 };
 
-type ConversionType = "generic" | "linear" | null;
+type ConversionType = "generic" | "linear" | "smart" | "freedraw" | null;
 
 export const convertElementTypes = (
   app: App,
@@ -418,7 +471,7 @@ export const convertElementTypes = (
     direction = "right",
   }: {
     conversionType: ConversionType;
-    nextType?: ConvertibleTypes;
+    nextType?: ConvertibleTypes | "polygon";
     direction?: "left" | "right";
   },
 ): boolean => {
@@ -434,6 +487,123 @@ export const convertElementTypes = (
   );
 
   const advancement = direction === "right" ? 1 : -1;
+
+  if (conversionType === "freedraw") {
+    if (nextType && nextType !== "line") {
+      return false;
+    }
+
+    const freeDrawElements =
+      filterFreeDrawConvertibleElements(selectedElements);
+    const convertedElements = new Map<
+      ExcalidrawElement["id"],
+      NonDeletedExcalidrawElement
+    >();
+
+    for (const element of freeDrawElements) {
+      const points = simplifyFreeDrawPoints(element.points);
+      const lineElement = newLinearElement({
+        ...element,
+        type: "line",
+        points,
+        polygon: false,
+        roundness: null,
+      });
+      const convertedElement = bumpVersion(
+        newLinearElement({
+          ...lineElement,
+          ...LinearElementEditor.getNormalizeElementPointsAndCoords(
+            lineElement,
+          ),
+        }),
+      );
+      convertedElements.set(element.id, convertedElement);
+    }
+
+    app.scene.replaceAllElements(
+      app.scene
+        .getElementsIncludingDeleted()
+        .map((element) => convertedElements.get(element.id) ?? element),
+    );
+
+    const convertedSelection = [...convertedElements.values()];
+    app.setState((prevState) => ({
+      selectedElementIds,
+      selectedLinearElement:
+        convertedSelection.length === 1 &&
+        isLinearElement(convertedSelection[0])
+          ? new LinearElementEditor(
+              convertedSelection[0],
+              app.scene.getNonDeletedElementsMap(),
+            )
+          : null,
+      activeTool: updateActiveTool(prevState, { type: "selection" }),
+    }));
+
+    return true;
+  }
+
+  if (conversionType === "smart") {
+    const smartShapeElements =
+      filterSmartShapeConvertibleElements(selectedElements);
+
+    if (nextType && nextType !== "line") {
+      return false;
+    }
+
+    const convertedElements = new Map<
+      ExcalidrawElement["id"],
+      NonDeletedExcalidrawElement
+    >();
+
+    for (const element of smartShapeElements) {
+      const outline = getSmartShapePoints(element);
+      const lineElement = newLinearElement({
+        ...element,
+        type: "line",
+        ...getOutlineSize(outline),
+        points: [...outline, outline[0]],
+        polygon: true,
+        roundness: null,
+      });
+      const convertedElement = bumpVersion(
+        newLinearElement({
+          ...lineElement,
+          ...LinearElementEditor.getNormalizeElementPointsAndCoords(
+            lineElement,
+          ),
+        }),
+      );
+      convertedElements.set(element.id, convertedElement);
+    }
+
+    app.scene.replaceAllElements(
+      app.scene
+        .getElementsIncludingDeleted()
+        .map((element) => convertedElements.get(element.id) ?? element),
+    );
+
+    for (const convertedElement of convertedElements.values()) {
+      updateBindings(convertedElement, app.scene, app.state);
+    }
+
+    const convertedSelection = [...convertedElements.values()];
+
+    app.setState((prevState) => ({
+      selectedElementIds,
+      selectedLinearElement:
+        convertedSelection.length === 1 &&
+        isLinearElement(convertedSelection[0])
+          ? new LinearElementEditor(
+              convertedSelection[0],
+              app.scene.getNonDeletedElementsMap(),
+            )
+          : null,
+      activeTool: updateActiveTool(prevState, { type: "selection" }),
+    }));
+
+    return true;
+  }
 
   if (conversionType === "generic") {
     const convertibleGenericElements =
@@ -509,6 +679,88 @@ export const convertElementTypes = (
   if (conversionType === "linear") {
     const convertibleLinearElements =
       filterLinearConvertibleElements(selectedElements);
+
+    if (nextType === "polygon") {
+      if (
+        !convertibleLinearElements.length ||
+        !convertibleLinearElements.every(
+          (element) => element.type === "pathArrow",
+        )
+      ) {
+        return false;
+      }
+      const convertedElements = new Map<
+        ExcalidrawElement["id"],
+        NonDeletedExcalidrawElement
+      >();
+      const elementsMap = app.scene.getNonDeletedElementsMap();
+      const boundTextPositions = convertibleLinearElements.flatMap(
+        (element) => {
+          const boundText = getBoundTextElement(element, elementsMap);
+          return boundText
+            ? [
+                {
+                  boundText,
+                  position: computeBoundTextPosition(
+                    element,
+                    boundText,
+                    elementsMap,
+                  ),
+                  angle: element.angle,
+                },
+              ]
+            : [];
+        },
+      );
+      for (const element of convertibleLinearElements) {
+        const outline = getSmartShapePoints(element);
+        const lineElement = newLinearElement({
+          ...element,
+          type: "line",
+          ...getOutlineSize(outline),
+          points: [...outline, outline[0]],
+          polygon: true,
+          roundness: null,
+          startArrowhead: null,
+          endArrowhead: null,
+        });
+        convertedElements.set(
+          element.id,
+          bumpVersion(
+            newLinearElement({
+              ...lineElement,
+              ...LinearElementEditor.getNormalizeElementPointsAndCoords(
+                lineElement,
+              ),
+            }),
+          ),
+        );
+      }
+      app.scene.replaceAllElements(
+        app.scene
+          .getElementsIncludingDeleted()
+          .map((element) => convertedElements.get(element.id) ?? element),
+      );
+      for (const { boundText, position, angle } of boundTextPositions) {
+        mutateElement(boundText, app.scene.getNonDeletedElementsMap(), {
+          ...position,
+          angle,
+        });
+      }
+      const convertedSelection = [...convertedElements.values()];
+      app.setState((prevState) => ({
+        selectedElementIds,
+        selectedLinearElement:
+          convertedSelection.length === 1
+            ? new LinearElementEditor(
+                convertedSelection[0] as NonDeleted<ExcalidrawLinearElement>,
+                app.scene.getNonDeletedElementsMap(),
+              )
+            : null,
+        activeTool: updateActiveTool(prevState, { type: "selection" }),
+      }));
+      return true;
+    }
 
     if (!nextType) {
       const commonSubType = reduceToCommonValue(
@@ -636,6 +888,8 @@ export const getConversionTypeFromElements = (
   }
 
   let canBeLinear = false;
+  let canBeSmart = false;
+  let canBeFreeDraw = false;
   for (const element of elements) {
     if (isConvertibleGenericType(element.type)) {
       // generic type conversion have preference
@@ -644,10 +898,24 @@ export const getConversionTypeFromElements = (
     if (isEligibleLinearElement(element)) {
       canBeLinear = true;
     }
+    if (isSmartShapeElement(element) && element.type !== "pathArrow") {
+      canBeSmart = true;
+    }
+    if (isEligibleFreeDrawElement(element)) {
+      canBeFreeDraw = true;
+    }
+  }
+
+  if (canBeSmart) {
+    return elements.every(isSmartShapeElement) ? "smart" : null;
   }
 
   if (canBeLinear) {
     return "linear";
+  }
+
+  if (canBeFreeDraw) {
+    return elements.every(isEligibleFreeDrawElement) ? "freedraw" : null;
   }
 
   return null;
@@ -656,10 +924,15 @@ export const getConversionTypeFromElements = (
 const isEligibleLinearElement = (element: ExcalidrawElement) => {
   return (
     isLinearElement(element) &&
-    (!isArrowElement(element) ||
-      (!isArrowBoundToElement(element) && !hasBoundTextElement(element)))
+    (element.type === "pathArrow" ||
+      !isArrowLikeTextContainer(element) ||
+      (!(isArrowElement(element) && isArrowBoundToElement(element)) &&
+        !hasBoundTextElement(element)))
   );
 };
+
+const isEligibleFreeDrawElement = (element: ExcalidrawElement) =>
+  isFreeDrawElement(element) && element.points.length >= 2;
 
 const toCacheKey = (
   elementId: ExcalidrawElement["id"],
@@ -692,6 +965,59 @@ const filterLinearConvertibleElements = <T extends ExcalidrawElement>(
   ) as (T extends NonDeletedExcalidrawElement
     ? NonDeleted<ExcalidrawLinearElement>
     : ExcalidrawLinearElement)[];
+
+const filterSmartShapeConvertibleElements = <T extends ExcalidrawElement>(
+  elements: readonly T[],
+) =>
+  elements.filter(isSmartShapeElement) as (T extends NonDeletedExcalidrawElement
+    ? NonDeleted<ExcalidrawSmartShapeElement>
+    : ExcalidrawSmartShapeElement)[];
+
+const filterFreeDrawConvertibleElements = <T extends ExcalidrawElement>(
+  elements: readonly T[],
+) =>
+  elements.filter(
+    isEligibleFreeDrawElement,
+  ) as (T extends NonDeletedExcalidrawElement
+    ? NonDeleted<ExcalidrawFreeDrawElement>
+    : ExcalidrawFreeDrawElement)[];
+
+const MAX_CONVERTED_FREEDRAW_POINTS = 64;
+
+export const simplifyFreeDrawPoints = (
+  points: readonly LocalPoint[],
+): LocalPoint[] => {
+  if (points.length <= 2) {
+    return points.map((point) => pointFrom<LocalPoint>(point[0], point[1]));
+  }
+
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const point of points) {
+    minX = Math.min(minX, point[0]);
+    minY = Math.min(minY, point[1]);
+    maxX = Math.max(maxX, point[0]);
+    maxY = Math.max(maxY, point[1]);
+  }
+
+  const diagonal = Math.hypot(maxX - minX, maxY - minY);
+  let tolerance = Math.max(0.5, diagonal / 500);
+  let simplified = points.map(
+    (point) => [point[0], point[1]] as [number, number],
+  );
+
+  while (simplified.length > MAX_CONVERTED_FREEDRAW_POINTS) {
+    simplified = simplify(
+      points.map((point) => [point[0], point[1]] as [number, number]),
+      tolerance,
+    ) as [number, number][];
+    tolerance *= 1.5;
+  }
+
+  return simplified.map((point) => pointFrom<LocalPoint>(point[0], point[1]));
+};
 
 const THRESHOLD = 20;
 const isVert = (a: LocalPoint, b: LocalPoint) => a[0] === b[0];
@@ -873,6 +1199,17 @@ const convertElementType = <
           }),
         );
       }
+      case "pathArrow": {
+        return bumpVersion(
+          newLinearElement({
+            ...element,
+            type: "pathArrow",
+            polygon: false,
+            startArrowhead: app.state.currentItemStartArrowhead,
+            endArrowhead: app.state.currentItemEndArrowhead,
+          }),
+        );
+      }
       case "sharpArrow": {
         return bumpVersion(
           newArrowElement({
@@ -947,7 +1284,10 @@ const getConvertibleType = (
   if (isLinearElement(element)) {
     return getLinearElementSubType(element);
   }
-  return element.type;
+  if (isConvertibleGenericType(element.type)) {
+    return element.type;
+  }
+  return "line";
 };
 
 export default ConvertElementTypePopup;

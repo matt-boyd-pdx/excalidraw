@@ -3,7 +3,10 @@ import { API } from "@excalidraw/excalidraw/tests/helpers/api";
 import { newElementWith } from "../src/mutateElement";
 import {
   hasBoundTextElement,
+  isBindableElement,
   isLinearElement,
+  isSmartShapeElement,
+  isTextBindableContainer,
   isTextElement,
 } from "../src/typeChecks";
 
@@ -16,6 +19,51 @@ import type {
 } from "../src/types";
 
 describe("Test TypeChecks", () => {
+  describe("smart shapes", () => {
+    it.each(["pathArrow", "star", "polygon"] as const)(
+      "recognizes %s as a bindable smart shape",
+      (type) => {
+        const element = API.createElement({ type });
+
+        expect(isSmartShapeElement(element)).toBe(true);
+        expect(isBindableElement(element)).toBe(true);
+      },
+    );
+
+    it.each(["pathArrow", "star", "polygon"] as const)(
+      "recognizes %s as a text container",
+      (type) => {
+        const element = API.createElement({ type });
+
+        expect(isTextBindableContainer(element)).toBe(true);
+        expect(
+          hasBoundTextElement({
+            ...element,
+            boundElements: [{ type: "text", id: "text-id" }],
+          }),
+        ).toBe(true);
+      },
+    );
+  });
+
+  describe("line shapes", () => {
+    it("recognizes closed polygonal lines as bindable", () => {
+      const closedLine = API.createElement({
+        type: "line",
+        polygon: true,
+      });
+      const openLine = API.createElement({
+        type: "line",
+        polygon: false,
+      });
+
+      expect(isBindableElement(closedLine)).toBe(true);
+      expect(isBindableElement(openLine)).toBe(false);
+      expect(isTextBindableContainer(closedLine)).toBe(true);
+      expect(isTextBindableContainer(openLine)).toBe(false);
+    });
+  });
+
   describe("Test hasBoundTextElement", () => {
     it("should return true for text bindable containers with bound text", () => {
       expect(

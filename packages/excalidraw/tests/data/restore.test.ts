@@ -280,6 +280,79 @@ describe("restoreElements", () => {
     });
   });
 
+  it("restores per-point line roundness", () => {
+    const line = API.createElement({
+      type: "line",
+      points: [
+        pointFrom<LocalPoint>(0, 0),
+        pointFrom<LocalPoint>(100, 0),
+        pointFrom<LocalPoint>(100, 100),
+      ],
+      pointRoundness: [false, true],
+    });
+
+    const [restored] = restore.restoreElements([line], null);
+
+    expect(restored.type).toBe("line");
+    expect(restored.type === "line" && restored.pointRoundness).toEqual([
+      false,
+      true,
+      false,
+    ]);
+  });
+
+  it("should restore a path arrow and its configurable geometry", () => {
+    const pathArrow = API.createElement({
+      type: "pathArrow",
+      points: [
+        pointFrom<LocalPoint>(0, 0),
+        pointFrom<LocalPoint>(80, 30),
+        pointFrom<LocalPoint>(160, 0),
+      ],
+      headSize: 0.6,
+      bodyWidth: 0.25,
+      startHeadLength: 35,
+      endHeadLength: 70,
+      startHeadWidth: 90,
+      endHeadWidth: 140,
+      pathBodyWidth: 48,
+      pathArrowRadius: 0.6,
+      startArrowhead: "arrow",
+    });
+
+    const [restored] = restore.restoreElements([pathArrow], null);
+
+    expect(restored.type).toBe("pathArrow");
+    if (restored.type !== "pathArrow") {
+      throw new Error("Expected a path arrow element");
+    }
+    expect(restored.points).toEqual(pathArrow.points);
+    expect(restored.headSize).toBe(0.6);
+    expect(restored.bodyWidth).toBe(0.25);
+    expect(restored.startHeadLength).toBe(35);
+    expect(restored.endHeadLength).toBe(70);
+    expect(restored.startHeadWidth).toBe(90);
+    expect(restored.endHeadWidth).toBe(140);
+    expect(restored.pathBodyWidth).toBe(48);
+    expect(restored.pathArrowRadius).toBe(0.45);
+    expect(restored.startArrowhead).toBe("arrow");
+    expect(restored.endArrowhead).toBe("arrow");
+  });
+
+  it("discards removed block, elbow, and U-turn smart arrows", () => {
+    const rectangle = API.createElement({ type: "rectangle" });
+    const removedArrows = ["blockArrow", "elbowArrow", "uturnArrow"].map(
+      (type) => ({
+        ...rectangle,
+        type,
+      }),
+    );
+
+    expect(restore.restoreElements(removedArrows as never, null)).toHaveLength(
+      0,
+    );
+  });
+
   it("should normalize legacy crowfoot arrowheads on restore", () => {
     const arrowElement = API.createElement({
       type: "arrow",

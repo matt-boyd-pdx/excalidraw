@@ -73,6 +73,7 @@ export type ActionName =
   | "changeArrowhead"
   | "changeArrowType"
   | "changeArrowProperties"
+  | "changeSmartShapeProperties"
   | "changeOpacity"
   | "changeFontSize"
   | "undo"
@@ -146,7 +147,9 @@ export type ActionName =
   | "wrapSelectionInFrame"
   | "toggleLassoTool"
   | "toggleShapeSwitch"
-  | "togglePolygon";
+  | "togglePolygon"
+  | "mergePolygons"
+  | "convertToPolygon";
 
 export type PanelComponentProps = {
   elements: readonly ExcalidrawElement[];

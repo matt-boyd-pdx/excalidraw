@@ -29,8 +29,33 @@ import {
 
 import {
   canBecomePolygon,
+  DEFAULT_POLYGON_SIDES,
+  DEFAULT_STAR_POINTS,
+  DEFAULT_STAR_POINT_SIZE,
+  DEFAULT_PATH_ARROW_RADIUS,
   getNonDeletedElements,
   isNonDeletedElement,
+  isSmartShapeElement,
+  MAX_POLYGON_SIDES,
+  MAX_STAR_POINTS,
+  MAX_STAR_POINT_SIZE,
+  MIN_POLYGON_SIDES,
+  MIN_STAR_POINTS,
+  MIN_STAR_POINT_SIZE,
+  MAX_PATH_ARROW_RADIUS,
+  MIN_PATH_ARROW_RADIUS,
+  normalizePolygonSides,
+  normalizeStarPoints,
+  normalizeStarPointSize,
+  normalizePathArrowRadius,
+  manyToManyCountsToAttribute,
+  normalizeManyToManyCounts,
+  reconcileManyToManyPointPositions,
+  reconcileManyToManyPointValues,
+  fitManyToManyElementToPoints,
+  gridDimensionsToAttribute,
+  normalizeGridDimensions,
+  normalizeGridSpacing,
 } from "@excalidraw/element";
 
 import {
@@ -53,7 +78,6 @@ import {
   isArrowElement,
   isBoundToContainer,
   isElbowArrow,
-  isLinearElement,
   isLineElement,
   isTextElement,
   isUsingAdaptiveRadius,
@@ -75,6 +99,7 @@ import type {
   Arrowhead,
   ElementsMap,
   ExcalidrawBindableElement,
+  ExcalidrawSmartShapeElement,
   ExcalidrawElement,
   ExcalidrawFreeDrawElement,
   ExcalidrawLinearElement,
@@ -99,9 +124,6 @@ import { FontPicker } from "../components/FontPicker/FontPicker";
 import { IconPicker } from "../components/IconPicker";
 import { Range } from "../components/Range";
 import {
-  ArrowheadArrowIcon,
-  ArrowheadBarIcon,
-  ArrowheadCircleIcon,
   ArrowheadTriangleIcon,
   ArrowheadNoneIcon,
   StrokeStyleDashedIcon,
@@ -128,20 +150,10 @@ import {
   TextAlignCenterIcon,
   TextAlignRightIcon,
   FillZigZagIcon,
-  ArrowheadTriangleOutlineIcon,
-  ArrowheadCircleOutlineIcon,
-  ArrowheadDiamondIcon,
-  ArrowheadDiamondOutlineIcon,
   fontSizeIcon,
   sharpArrowIcon,
   roundArrowIcon,
   elbowArrowIcon,
-  ArrowheadCardinalityExactlyOneIcon,
-  ArrowheadCardinalityManyIcon,
-  ArrowheadCardinalityOneIcon,
-  ArrowheadCardinalityOneOrManyIcon,
-  ArrowheadCardinalityZeroOrManyIcon,
-  ArrowheadCardinalityZeroOrOneIcon,
   strokeVariabilityConstantIcon,
   strokeVariabilityVariableIcon,
 } from "../components/icons";
@@ -875,6 +887,402 @@ export const actionChangeOpacity = register<ExcalidrawElement["opacity"]>({
     );
   },
 });
+
+type SmartShapeProperties = {
+  pointCount?: number;
+  pointSize?: number;
+  sides?: number;
+  pathArrowRadius?: number;
+  groupCounts?: string;
+  gridDimensions?: string;
+  gridSpacing?: number;
+};
+
+const smartShapeRatioToPercent = (value: number) => Math.round(value * 100);
+
+export const actionChangeSmartShapeProperties = register<SmartShapeProperties>({
+  name: "changeSmartShapeProperties",
+  label: "labels.smartShape",
+  trackEvent: false,
+  perform: (elements, appState, value) => {
+    if (!value) {
+      return {
+        appState,
+        captureUpdate: CaptureUpdateAction.NEVER,
+      };
+    }
+
+    return {
+      elements: changeProperty(elements, appState, (el) => {
+        switch (el.type) {
+          case "pathArrow":
+            return newElementWith(el, {
+              pathArrowRadius:
+                value.pathArrowRadius === undefined
+                  ? el.pathArrowRadius
+                  : normalizePathArrowRadius(value.pathArrowRadius),
+            });
+          case "star":
+            return newElementWith(el, {
+              pointCount:
+                value.pointCount === undefined
+                  ? el.pointCount
+                  : normalizeStarPoints(value.pointCount),
+              pointSize:
+                value.pointSize === undefined
+                  ? el.pointSize
+                  : normalizeStarPointSize(value.pointSize),
+            });
+          case "polygon":
+            return newElementWith(el, {
+              sides:
+                value.sides === undefined
+                  ? el.sides
+                  : normalizePolygonSides(value.sides),
+            });
+          case "manyToMany": {
+            if (value.groupCounts === undefined) {
+              return el;
+            }
+            const groupCounts = normalizeManyToManyCounts(value.groupCounts);
+            const pointCount = groupCounts.reduce(
+              (total, count) => total + count,
+              0,
+            );
+            const pointPositions = reconcileManyToManyPointPositions(
+              el,
+              groupCounts,
+            );
+            return newElementWith(el, {
+              ...fitManyToManyElementToPoints(
+                { ...el, groupCounts },
+                pointPositions,
+              ),
+              groupCounts,
+              pointBindings: reconcileManyToManyPointValues(
+                el.groupCounts,
+                groupCounts,
+                el.pointBindings,
+                Array.from({ length: pointCount }, () => null),
+              ),
+            });
+          }
+          case "grid":
+            return newElementWith(el, {
+              gridDimensions:
+                value.gridDimensions === undefined
+                  ? el.gridDimensions
+                  : normalizeGridDimensions(value.gridDimensions),
+              gridSpacing:
+                value.gridSpacing === undefined
+                  ? el.gridSpacing
+                  : normalizeGridSpacing(value.gridSpacing),
+            });
+          default:
+            return el;
+        }
+      }),
+      appState: {
+        ...appState,
+        currentItemGridDimensions:
+          value.gridDimensions === undefined
+            ? appState.currentItemGridDimensions
+            : normalizeGridDimensions(value.gridDimensions),
+        currentItemGridSpacing:
+          value.gridSpacing === undefined
+            ? appState.currentItemGridSpacing
+            : normalizeGridSpacing(value.gridSpacing),
+      },
+      captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+    };
+  },
+  PanelComponent: ({ elements, updateData, app }) => {
+    const smartShapeType = reduceToCommonValue(
+      app.scene.getSelectedElements(app.state).filter(isSmartShapeElement),
+      (element) => element.type,
+    );
+    const pointCount = getFormValue(
+      elements,
+      app,
+      (element) =>
+        normalizeStarPoints(
+          (element as ExcalidrawSmartShapeElement & { type: "star" })
+            .pointCount,
+        ),
+      (element) => element.type === "star",
+      (hasSelection) => (hasSelection ? null : DEFAULT_STAR_POINTS),
+    );
+    const pointSize = getFormValue(
+      elements,
+      app,
+      (element) =>
+        smartShapeRatioToPercent(
+          normalizeStarPointSize(
+            (element as ExcalidrawSmartShapeElement & { type: "star" })
+              .pointSize,
+          ),
+        ),
+      (element) => element.type === "star",
+      (hasSelection) =>
+        hasSelection ? null : smartShapeRatioToPercent(DEFAULT_STAR_POINT_SIZE),
+    );
+    const sides = getFormValue(
+      elements,
+      app,
+      (element) =>
+        normalizePolygonSides(
+          (element as ExcalidrawSmartShapeElement & { type: "polygon" }).sides,
+        ),
+      (element) => element.type === "polygon",
+      (hasSelection) => (hasSelection ? null : DEFAULT_POLYGON_SIDES),
+    );
+    const pathArrowRadius = getFormValue(
+      elements,
+      app,
+      (element) =>
+        smartShapeRatioToPercent(
+          normalizePathArrowRadius(
+            (
+              element as ExcalidrawSmartShapeElement & {
+                type: "pathArrow";
+              }
+            ).pathArrowRadius,
+          ),
+        ),
+      (element) => element.type === "pathArrow",
+      (hasSelection) =>
+        hasSelection
+          ? null
+          : smartShapeRatioToPercent(DEFAULT_PATH_ARROW_RADIUS),
+    );
+    const groupCounts = getFormValue(
+      elements,
+      app,
+      (element) =>
+        manyToManyCountsToAttribute(
+          (
+            element as ExcalidrawSmartShapeElement & {
+              type: "manyToMany";
+            }
+          ).groupCounts ?? [],
+        ),
+      (element) => element.type === "manyToMany",
+      (hasSelection) => (hasSelection ? null : "2,3"),
+    );
+    const gridDimensions = getFormValue(
+      elements,
+      app,
+      (element) =>
+        gridDimensionsToAttribute(
+          (
+            element as ExcalidrawSmartShapeElement & {
+              type: "grid";
+            }
+          ).gridDimensions,
+        ),
+      (element) => element.type === "grid",
+      (hasSelection) =>
+        hasSelection
+          ? null
+          : gridDimensionsToAttribute(app.state.currentItemGridDimensions),
+    );
+    const gridSpacing = getFormValue(
+      elements,
+      app,
+      (element) =>
+        normalizeGridSpacing(
+          (
+            element as ExcalidrawSmartShapeElement & {
+              type: "grid";
+            }
+          ).gridSpacing,
+        ),
+      (element) => element.type === "grid",
+      (hasSelection) =>
+        hasSelection ? null : app.state.currentItemGridSpacing,
+    );
+
+    return (
+      <fieldset>
+        {smartShapeType === "pathArrow" && (
+          <Range
+            label={t("labels.pathArrowRadius")}
+            value={
+              pathArrowRadius ??
+              smartShapeRatioToPercent(DEFAULT_PATH_ARROW_RADIUS)
+            }
+            hasCommonValue={pathArrowRadius !== null}
+            onChange={(value) => updateData({ pathArrowRadius: value / 100 })}
+            min={smartShapeRatioToPercent(MIN_PATH_ARROW_RADIUS)}
+            max={smartShapeRatioToPercent(MAX_PATH_ARROW_RADIUS)}
+            step={5}
+            testId="pathArrowRadius"
+          />
+        )}
+        {smartShapeType === "star" && (
+          <>
+            <Range
+              label={t("labels.starPoints")}
+              value={pointCount ?? DEFAULT_STAR_POINTS}
+              hasCommonValue={pointCount !== null}
+              onChange={(value) => updateData({ pointCount: value })}
+              min={MIN_STAR_POINTS}
+              max={MAX_STAR_POINTS}
+              step={1}
+              testId="starPoints"
+            />
+            <Range
+              label={t("labels.starPointSize")}
+              value={
+                pointSize ?? smartShapeRatioToPercent(DEFAULT_STAR_POINT_SIZE)
+              }
+              hasCommonValue={pointSize !== null}
+              onChange={(value) => updateData({ pointSize: value / 100 })}
+              min={smartShapeRatioToPercent(MIN_STAR_POINT_SIZE)}
+              max={smartShapeRatioToPercent(MAX_STAR_POINT_SIZE)}
+              step={5}
+              testId="starPointSize"
+            />
+          </>
+        )}
+        {smartShapeType === "polygon" && (
+          <Range
+            label={t("labels.polygonSides")}
+            value={sides ?? DEFAULT_POLYGON_SIDES}
+            hasCommonValue={sides !== null}
+            onChange={(value) => updateData({ sides: value })}
+            min={MIN_POLYGON_SIDES}
+            max={MAX_POLYGON_SIDES}
+            step={1}
+            testId="polygonSides"
+          />
+        )}
+        {smartShapeType === "manyToMany" && (
+          <ManyToManyGroupsInput
+            value={groupCounts ?? "2,3"}
+            onCommit={(value) => updateData({ groupCounts: value })}
+          />
+        )}
+        {smartShapeType === "grid" && (
+          <>
+            <GridDimensionsInput
+              value={
+                gridDimensions ??
+                gridDimensionsToAttribute(app.state.currentItemGridDimensions)
+              }
+              onCommit={(value) => updateData({ gridDimensions: value })}
+            />
+            <GridSpacingInput
+              value={gridSpacing ?? app.state.currentItemGridSpacing}
+              onCommit={(value) => updateData({ gridSpacing: value })}
+            />
+          </>
+        )}
+      </fieldset>
+    );
+  },
+});
+
+const ManyToManyGroupsInput = ({
+  value,
+  onCommit,
+}: {
+  value: string;
+  onCommit: (value: string) => void;
+}) => {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => setDraft(value), [value]);
+  const commit = () => {
+    const next = manyToManyCountsToAttribute(normalizeManyToManyCounts(draft));
+    setDraft(next);
+    onCommit(next);
+  };
+  return (
+    <label>
+      {t("labels.manyToManyGroups")}
+      <input
+        data-testid="manyToManyGroups"
+        aria-label={t("labels.manyToManyGroups")}
+        value={draft}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={commit}
+        onKeyDown={(event) => {
+          if (event.key === KEYS.ENTER) {
+            commit();
+          }
+        }}
+      />
+    </label>
+  );
+};
+
+const GridDimensionsInput = ({
+  value,
+  onCommit,
+}: {
+  value: string;
+  onCommit: (value: string) => void;
+}) => {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => setDraft(value), [value]);
+  const commit = () => {
+    const next = gridDimensionsToAttribute(draft);
+    setDraft(next);
+    onCommit(next);
+  };
+  return (
+    <label>
+      {t("labels.gridDimensions")}
+      <input
+        data-testid="gridDimensions"
+        aria-label={t("labels.gridDimensions")}
+        value={draft}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={commit}
+        onKeyDown={(event) => {
+          if (event.key === KEYS.ENTER) {
+            commit();
+          }
+        }}
+      />
+    </label>
+  );
+};
+
+const GridSpacingInput = ({
+  value,
+  onCommit,
+}: {
+  value: number;
+  onCommit: (value: number) => void;
+}) => {
+  const [draft, setDraft] = useState(`${value}`);
+  useEffect(() => setDraft(`${value}`), [value]);
+  const commit = () => {
+    const next = normalizeGridSpacing(draft);
+    setDraft(`${next}`);
+    onCommit(next);
+  };
+  return (
+    <label>
+      {t("labels.gridSpacing")}
+      <input
+        type="number"
+        min={0}
+        data-testid="gridSpacing"
+        aria-label={t("labels.gridSpacing")}
+        value={draft}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={commit}
+        onKeyDown={(event) => {
+          if (event.key === KEYS.ENTER) {
+            commit();
+          }
+        }}
+      />
+    </label>
+  );
+};
 
 export const actionChangeFontSize = register<ExcalidrawTextElement["fontSize"]>(
   {
@@ -1614,6 +2022,23 @@ export const actionChangeVerticalAlign = register<VerticalAlign>({
   },
 });
 
+const getSelectedLinePointIndices = (
+  appState: { selectedLinearElement: AppState["selectedLinearElement"] },
+  element: ExcalidrawLinearElement,
+) => {
+  const editor = appState.selectedLinearElement;
+  return editor?.isEditing &&
+    editor.elementId === element.id &&
+    editor.selectedPointsIndices?.length
+    ? editor.selectedPointsIndices
+    : null;
+};
+
+const getLinePointRoundness = (
+  element: Extract<ExcalidrawLinearElement, { type: "line" }>,
+  index: number,
+) => element.pointRoundness?.[index] ?? !!element.roundness;
+
 export const actionChangeRoundness = register<"sharp" | "round">({
   name: "changeRoundness",
   label: "Change edge roundness",
@@ -1623,6 +2048,37 @@ export const actionChangeRoundness = register<"sharp" | "round">({
       elements: changeProperty(elements, appState, (el) => {
         if (isElbowArrow(el)) {
           return el;
+        }
+
+        if (isLineElement(el)) {
+          const selectedPointIndices = getSelectedLinePointIndices(
+            appState,
+            el,
+          );
+          const pointIndices = selectedPointIndices
+            ? el.polygon &&
+              (selectedPointIndices.includes(0) ||
+                selectedPointIndices.includes(el.points.length - 1))
+              ? Array.from(
+                  new Set([...selectedPointIndices, 0, el.points.length - 1]),
+                )
+              : selectedPointIndices
+            : el.points.map((_, i) => i);
+          const pointRoundness = el.points.map((_, index) =>
+            getLinePointRoundness(el, index),
+          );
+          for (const index of pointIndices) {
+            if (index >= 0 && index < pointRoundness.length) {
+              pointRoundness[index] = value === "round";
+            }
+          }
+
+          return newElementWith(el, {
+            pointRoundness,
+            roundness: pointRoundness.some(Boolean)
+              ? { type: ROUNDNESS.PROPORTIONAL_RADIUS }
+              : null,
+          });
         }
 
         return newElementWith(el, {
@@ -1664,22 +2120,41 @@ export const actionChangeRoundness = register<"sharp" | "round">({
                 value: "sharp",
                 text: t("labels.sharp"),
                 icon: EdgeSharpIcon,
+                testId: "edges-sharp",
               },
               {
                 value: "round",
                 text: t("labels.round"),
                 icon: EdgeRoundIcon,
+                testId: "edges-round",
               },
             ]}
             value={getFormValue(
               elements,
               app,
-              (element) =>
-                hasLegacyRoundness
+              (element) => {
+                if (isLineElement(element)) {
+                  const selectedPointIndices = getSelectedLinePointIndices(
+                    appState,
+                    element,
+                  );
+                  const pointIndices =
+                    selectedPointIndices ?? element.points.map((_, i) => i);
+                  const values = pointIndices.map((index) =>
+                    getLinePointRoundness(element, index),
+                  );
+                  return values.length > 0 && values.every(Boolean)
+                    ? "round"
+                    : values.every((value) => !value)
+                    ? "sharp"
+                    : null;
+                }
+                return hasLegacyRoundness
                   ? null
                   : element.roundness
                   ? "round"
-                  : "sharp",
+                  : "sharp";
+              },
               (element) =>
                 !isArrowElement(element) && element.hasOwnProperty("roundness"),
               (hasSelection) =>
@@ -1708,109 +2183,20 @@ const getArrowheadOptions = (flip: boolean) => {
           },
           {
             value: "arrow",
-            text: t("labels.arrowhead_arrow"),
-            keyBinding: "w",
-            icon: <ArrowheadArrowIcon flip={flip} />,
-          },
-          {
-            value: "triangle",
             text: t("labels.arrowhead_triangle"),
+            keyBinding: "w",
             icon: <ArrowheadTriangleIcon flip={flip} />,
-            keyBinding: "e",
-          },
-          {
-            value: "triangle_outline",
-            text: t("labels.arrowhead_triangle_outline"),
-            icon: <ArrowheadTriangleOutlineIcon flip={flip} />,
-            keyBinding: "r",
           },
         ],
       },
     ],
-    hiddenSections: [
-      {
-        name: "default",
-        options: [
-          {
-            value: "circle",
-            text: t("labels.arrowhead_circle"),
-            keyBinding: "a",
-            icon: <ArrowheadCircleIcon flip={flip} />,
-          },
-          {
-            value: "circle_outline",
-            text: t("labels.arrowhead_circle_outline"),
-            keyBinding: "s",
-            icon: <ArrowheadCircleOutlineIcon flip={flip} />,
-          },
-          {
-            value: "diamond",
-            text: t("labels.arrowhead_diamond"),
-            icon: <ArrowheadDiamondIcon flip={flip} />,
-            keyBinding: "d",
-          },
-          {
-            value: "diamond_outline",
-            text: t("labels.arrowhead_diamond_outline"),
-            icon: <ArrowheadDiamondOutlineIcon flip={flip} />,
-            keyBinding: "f",
-          },
-          {
-            value: "bar",
-            text: t("labels.arrowhead_bar"),
-            keyBinding: "z",
-            icon: <ArrowheadBarIcon flip={flip} />,
-          },
-        ],
-      },
-      {
-        name: t("labels.cardinality"),
-        options: [
-          {
-            value: "cardinality_one",
-            text: t("labels.arrowhead_cardinality_one"),
-            icon: <ArrowheadCardinalityOneIcon flip={flip} />,
-            keyBinding: "x",
-          },
-          {
-            value: "cardinality_many",
-            text: t("labels.arrowhead_cardinality_many"),
-            icon: <ArrowheadCardinalityManyIcon flip={flip} />,
-            keyBinding: "c",
-          },
-          {
-            value: "cardinality_one_or_many",
-            text: t("labels.arrowhead_cardinality_one_or_many"),
-            icon: <ArrowheadCardinalityOneOrManyIcon flip={flip} />,
-            keyBinding: "v",
-          },
-          {
-            value: "cardinality_exactly_one",
-            text: t("labels.arrowhead_cardinality_exactly_one"),
-            icon: <ArrowheadCardinalityExactlyOneIcon flip={flip} />,
-            keyBinding: null,
-          },
-          {
-            value: "cardinality_zero_or_one",
-            text: t("labels.arrowhead_cardinality_zero_or_one"),
-            icon: <ArrowheadCardinalityZeroOrOneIcon flip={flip} />,
-            keyBinding: null,
-          },
-          {
-            value: "cardinality_zero_or_many",
-            text: t("labels.arrowhead_cardinality_zero_or_many"),
-            icon: <ArrowheadCardinalityZeroOrManyIcon flip={flip} />,
-            keyBinding: null,
-          },
-        ],
-      },
-    ],
+    hiddenSections: [],
   } as const;
 };
 
 export const actionChangeArrowhead = register<{
   position: "start" | "end";
-  type: Arrowhead;
+  type: Arrowhead | null;
 }>({
   name: "changeArrowhead",
   label: "Change arrowheads",
@@ -1820,19 +2206,41 @@ export const actionChangeArrowhead = register<{
 
     return {
       elements: changeProperty(elements, appState, (el) => {
-        if (isLinearElement(el)) {
+        if (canHaveArrowheads(el.type) && "startArrowhead" in el) {
           const { position, type } = value;
 
           if (position === "start") {
-            const element: ExcalidrawLinearElement = newElementWith(el, {
+            if (
+              el.type === "pathArrow" &&
+              el.startArrowhead === null &&
+              type !== null &&
+              el.endArrowhead !== null
+            ) {
+              return newElementWith(el, {
+                startArrowhead: el.endArrowhead,
+                startHeadLength: el.endHeadLength,
+                startHeadWidth: el.endHeadWidth,
+              });
+            }
+            return newElementWith(el, {
               startArrowhead: type,
             });
-            return element;
           } else if (position === "end") {
-            const element: ExcalidrawLinearElement = newElementWith(el, {
+            if (
+              el.type === "pathArrow" &&
+              el.endArrowhead === null &&
+              type !== null &&
+              el.startArrowhead !== null
+            ) {
+              return newElementWith(el, {
+                endArrowhead: el.startArrowhead,
+                endHeadLength: el.startHeadLength,
+                endHeadWidth: el.startHeadWidth,
+              });
+            }
+            return newElementWith(el, {
               endArrowhead: type,
             });
-            return element;
           }
         }
 
@@ -1870,7 +2278,7 @@ export const actionChangeArrowhead = register<{
               elements,
               app,
               (element) =>
-                isLinearElement(element) && canHaveArrowheads(element.type)
+                canHaveArrowheads(element.type) && "startArrowhead" in element
                   ? getArrowheadForPicker(element.startArrowhead)
                   : appState.currentItemStartArrowhead,
               true,
@@ -1887,7 +2295,7 @@ export const actionChangeArrowhead = register<{
               elements,
               app,
               (element) =>
-                isLinearElement(element) && canHaveArrowheads(element.type)
+                canHaveArrowheads(element.type) && "endArrowhead" in element
                   ? getArrowheadForPicker(element.endArrowhead)
                   : appState.currentItemEndArrowhead,
               true,

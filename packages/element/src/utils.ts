@@ -34,13 +34,21 @@ import type {
   Zoom,
 } from "@excalidraw/excalidraw/types";
 
-import { elementCenterPoint, getDiamondPoints } from "./bounds";
+import {
+  elementCenterPoint,
+  getSmartShapePoints,
+  getDiamondPoints,
+} from "./bounds";
 
 import { generateLinearCollisionShape } from "./shape";
 
 import { hitElementItself, isPointInElement } from "./collision";
 import { LinearElementEditor } from "./linearElementEditor";
-import { isRectangularElement } from "./typeChecks";
+import {
+  isLineElement,
+  isRectangularElement,
+  isSmartShapeElement,
+} from "./typeChecks";
 import { maxBindingDistance_simple } from "./binding";
 
 import {
@@ -52,6 +60,7 @@ import type {
   ElementsMap,
   ExcalidrawArrowElement,
   ExcalidrawBindableElement,
+  ExcalidrawSmartShapeElement,
   ExcalidrawDiamondElement,
   ExcalidrawElement,
   ExcalidrawFreeDrawElement,
@@ -60,15 +69,19 @@ import type {
 } from "./types";
 
 type ElementShape = [LineSegment<GlobalPoint>[], Curve<GlobalPoint>[]];
+type ElementShapeCacheKey = number | "linear";
 
 const ElementShapesCache = new WeakMap<
   ExcalidrawElement,
-  { version: ExcalidrawElement["version"]; shapes: Map<number, ElementShape> }
+  {
+    version: ExcalidrawElement["version"];
+    shapes: Map<ElementShapeCacheKey, ElementShape>;
+  }
 >();
 
 const getElementShapesCacheEntry = <T extends ExcalidrawElement>(
   element: T,
-  offset: number,
+  key: ElementShapeCacheKey,
 ): ElementShape | undefined => {
   const record = ElementShapesCache.get(element);
 
@@ -83,20 +96,20 @@ const getElementShapesCacheEntry = <T extends ExcalidrawElement>(
     return undefined;
   }
 
-  return shapes.get(offset);
+  return shapes.get(key);
 };
 
 const setElementShapesCacheEntry = <T extends ExcalidrawElement>(
   element: T,
   shape: ElementShape,
-  offset: number,
+  key: ElementShapeCacheKey,
 ) => {
   const record = ElementShapesCache.get(element);
 
   if (!record) {
     ElementShapesCache.set(element, {
       version: element.version,
-      shapes: new Map([[offset, shape]]),
+      shapes: new Map([[key, shape]]),
     });
 
     return;
@@ -107,13 +120,13 @@ const setElementShapesCacheEntry = <T extends ExcalidrawElement>(
   if (version !== element.version) {
     ElementShapesCache.set(element, {
       version: element.version,
-      shapes: new Map([[offset, shape]]),
+      shapes: new Map([[key, shape]]),
     });
 
     return;
   }
 
-  shapes.set(offset, shape);
+  shapes.set(key, shape);
 };
 
 /**
@@ -126,7 +139,7 @@ export function deconstructLinearOrFreeDrawElement(
   element: ExcalidrawLinearElement | ExcalidrawFreeDrawElement,
   elementsMap: ElementsMap,
 ): [LineSegment<GlobalPoint>[], Curve<GlobalPoint>[]] {
-  const cachedShape = getElementShapesCacheEntry(element, 0);
+  const cachedShape = getElementShapesCacheEntry(element, "linear");
 
   if (cachedShape) {
     return cachedShape;
@@ -194,7 +207,7 @@ export function deconstructLinearOrFreeDrawElement(
   }
 
   const shape = [lines, curves] as ElementShape;
-  setElementShapesCacheEntry(element, shape, 0);
+  setElementShapesCacheEntry(element, shape, "linear");
 
   return shape;
 }
@@ -462,6 +475,28 @@ export function deconstructDiamondElement(
   return shape;
 }
 
+export function deconstructSmartShapeElement(
+  element: ExcalidrawSmartShapeElement,
+): [LineSegment<GlobalPoint>[], Curve<GlobalPoint>[]] {
+  const cachedShape = getElementShapesCacheEntry(element, 0);
+
+  if (cachedShape) {
+    return cachedShape;
+  }
+
+  const points = getSmartShapePoints(element).map(([x, y]) =>
+    pointFrom<GlobalPoint>(element.x + x, element.y + y),
+  );
+  const sides = points.map((point, index) =>
+    lineSegment<GlobalPoint>(point, points[(index + 1) % points.length]),
+  );
+  const shape = [sides, []] as ElementShape;
+
+  setElementShapesCacheEntry(element, shape, 0);
+
+  return shape;
+}
+
 // Checks if the first and last point are close enough
 // to be considered a loop
 export const isPathALoop = (
@@ -601,6 +636,30 @@ export const getSnapOutlineMidPoint = (
           const rotatedPoint = pointRotateRads(point, center, element.angle);
 
           return pointFrom<GlobalPoint>(rotatedPoint[0], rotatedPoint[1]);
+        })
+      : isSmartShapeElement(element)
+      ? getSmartShapePoints(element).map((point, index, points) => {
+          const nextPoint = points[(index + 1) % points.length];
+          return pointRotateRads(
+            pointFrom<GlobalPoint>(
+              element.x + (point[0] + nextPoint[0]) / 2,
+              element.y + (point[1] + nextPoint[1]) / 2,
+            ),
+            center,
+            element.angle,
+          );
+        })
+      : isLineElement(element) && element.polygon
+      ? element.points.slice(0, -1).map((point, index, points) => {
+          const nextPoint = points[(index + 1) % points.length];
+          return pointRotateRads(
+            pointFrom<GlobalPoint>(
+              element.x + (point[0] + nextPoint[0]) / 2,
+              element.y + (point[1] + nextPoint[1]) / 2,
+            ),
+            center,
+            element.angle,
+          );
         })
       : [
           // RIGHT midpoint

@@ -1,5 +1,6 @@
 import { getLineHeight } from "@excalidraw/common";
 import { API } from "@excalidraw/excalidraw/tests/helpers/api";
+import { pointFrom, type LocalPoint } from "@excalidraw/math";
 
 import { FONT_FAMILY, TEXT_ALIGN, VERTICAL_ALIGN } from "@excalidraw/common";
 
@@ -9,6 +10,7 @@ import {
   getBoundTextMaxWidth,
   getBoundTextMaxHeight,
   computeBoundTextPosition,
+  isValidTextContainer,
 } from "../src/textElement";
 import { detectLineHeight, getLineHeightInPx } from "../src/textMeasurements";
 
@@ -29,6 +31,18 @@ describe("Test measureText", () => {
       });
     });
 
+    it.each(["star", "polygon"] as const)(
+      "should compute inset coords correctly when %s",
+      (type) => {
+        const element = API.createElement({ type, ...params });
+        expect(getContainerCoords(element)).toEqual({
+          x: 44.2893218813452455,
+          y: 39.64466094067262,
+        });
+        expect(isValidTextContainer(element)).toBe(true);
+      },
+    );
+
     it("should compute coords correctly when rectangle", () => {
       const element = API.createElement({
         type: "rectangle",
@@ -38,6 +52,37 @@ describe("Test measureText", () => {
         x: 15,
         y: 25,
       });
+    });
+
+    it("uses the outline bounds for a closed polygon line", () => {
+      const polygon = API.createElement({
+        type: "line",
+        polygon: true,
+        x: 10,
+        y: 20,
+        width: 100,
+        height: 100,
+        points: [
+          pointFrom<LocalPoint>(-50, -20),
+          pointFrom<LocalPoint>(50, -20),
+          pointFrom<LocalPoint>(50, 80),
+          pointFrom<LocalPoint>(-50, 80),
+          pointFrom<LocalPoint>(-50, -20),
+        ],
+      });
+      const openLine = API.createElement({
+        type: "line",
+        polygon: false,
+        x: polygon.x,
+        y: polygon.y,
+        width: polygon.width,
+        height: polygon.height,
+        points: polygon.points,
+      });
+
+      expect(getContainerCoords(polygon)).toEqual({ x: -35, y: 5 });
+      expect(isValidTextContainer(polygon)).toBe(true);
+      expect(isValidTextContainer(openLine)).toBe(false);
     });
 
     it("should compute coords correctly when diamond", () => {
@@ -78,6 +123,13 @@ describe("Test measureText", () => {
       );
     });
 
+    it.each(["star", "polygon"] as const)(
+      "should compute container height correctly for %s",
+      (type) => {
+        expect(computeContainerDimensionForBoundText(150, type)).toEqual(226);
+      },
+    );
+
     it("should compute container height correctly for diamond", () => {
       const element = API.createElement({
         type: "diamond",
@@ -105,9 +157,25 @@ describe("Test measureText", () => {
       expect(getBoundTextMaxWidth(container, null)).toBe(116);
     });
 
+    it.each(["star", "polygon"] as const)(
+      "should return max width when container is %s",
+      (type) => {
+        const container = API.createElement({ type, ...params });
+        expect(getBoundTextMaxWidth(container, null)).toBe(116);
+      },
+    );
+
     it("should return max width when container is diamond", () => {
       const container = API.createElement({ type: "diamond", ...params });
       expect(getBoundTextMaxWidth(container, null)).toBe(79);
+    });
+
+    it("uses arrow label width constraints for long arrows", () => {
+      const arrow = API.createElement({ type: "arrow", ...params });
+      const longArrow = API.createElement({ type: "pathArrow", ...params });
+      expect(getBoundTextMaxWidth(longArrow, null)).toBe(
+        getBoundTextMaxWidth(arrow, null),
+      );
     });
   });
 
@@ -143,6 +211,14 @@ describe("Test measureText", () => {
       expect(getBoundTextMaxHeight(container, boundTextElement)).toBe(127);
     });
 
+    it.each(["star", "polygon"] as const)(
+      "should return max height when container is %s",
+      (type) => {
+        const container = API.createElement({ type, ...params });
+        expect(getBoundTextMaxHeight(container, boundTextElement)).toBe(127);
+      },
+    );
+
     it("should return max height when container is diamond", () => {
       const container = API.createElement({ type: "diamond", ...params });
       expect(getBoundTextMaxHeight(container, boundTextElement)).toBe(87);
@@ -151,6 +227,14 @@ describe("Test measureText", () => {
     it("should return max height when container is arrow", () => {
       const container = API.createElement({
         type: "arrow",
+        ...params,
+      });
+      expect(getBoundTextMaxHeight(container, boundTextElement)).toBe(194);
+    });
+
+    it("uses arrow label height constraints for long arrows", () => {
+      const container = API.createElement({
+        type: "pathArrow",
         ...params,
       });
       expect(getBoundTextMaxHeight(container, boundTextElement)).toBe(194);
